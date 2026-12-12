@@ -6,10 +6,12 @@ import {
   FlaskConical,
   FolderOpen,
   LayoutDashboard,
+  Moon,
   Network,
   Puzzle,
   Settings2,
   SlidersHorizontal,
+  Sun,
   Terminal,
 } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
@@ -21,6 +23,9 @@ import { visibleNavDescriptors } from "@/lib/nav";
 import { getPluginsFull, pluginNavPath } from "@/lib/pluginsApi";
 import { isTauri } from "@/lib/platform";
 import { cn } from "@/lib/utils";
+
+/** 与 index.html 首屏脚本共用的主题持久化键。 */
+const THEME_STORAGE_KEY = "admin-web-theme";
 
 /** 导航图标；key 与 nav.ts 的 key 严格一致。 */
 const NAV_ICONS: Record<string, ElementType> = {
@@ -85,12 +90,28 @@ function usePluginNavEntries(): PluginNavEntryView[] {
   return entries;
 }
 
-/** 浅色侧边栏 + 内容区骨架，全部使用 shadcn/ui 组件。 */
+/** 侧边栏 + 内容区骨架，全部使用 shadcn/ui 组件；默认暗色，顶栏可切换。 */
 export function AppShell(): ReactElement {
   const tauriEnv: boolean = isTauri();
   const items = visibleNavDescriptors(tauriEnv);
   const pluginEntries = usePluginNavEntries();
   const apiBaseUrl: string = getApiBaseUrl();
+  // 首屏 .dark 由 index.html 内联脚本写入，这里直接读取，避免切换按钮状态与页面不同步。
+  const [dark, setDark] = useState<boolean>(() =>
+    document.documentElement.classList.contains("dark"),
+  );
+
+  /** 切换主题并持久化；存储不可用时只影响下次打开，不阻断当前切换。 */
+  const toggleTheme = (): void => {
+    const nextDark: boolean = !dark;
+    setDark(nextDark);
+    document.documentElement.classList.toggle("dark", nextDark);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, nextDark ? "dark" : "light");
+    } catch {
+      // 隐私模式等场景 localStorage 可能抛错，静默降级为仅本次会话生效。
+    }
+  };
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
@@ -169,6 +190,15 @@ export function AppShell(): ReactElement {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label={dark ? "切换到浅色主题" : "切换到暗色主题"}
+              title={dark ? "切换到浅色主题" : "切换到暗色主题"}
+              onClick={toggleTheme}
+            >
+              {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
             <Badge variant="outline" className="hidden sm:inline-flex">
               API {apiBaseUrl}
             </Badge>
@@ -177,7 +207,7 @@ export function AppShell(): ReactElement {
             </Button>
           </div>
         </header>
-        <main className="flex-1 bg-muted/30 p-6">
+        <main className="flex-1 bg-background p-6">
           <Outlet />
         </main>
       </div>

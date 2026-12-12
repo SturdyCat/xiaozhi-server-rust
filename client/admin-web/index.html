@@ -3,7 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark light" />
+    <script>
+      // 首屏前定主题，默认暗色：只有显式 light 才关闭 .dark，避免白屏闪烁。
+      (function () {
+        var stored = null;
+        try {
+          stored = window.localStorage.getItem("admin-web-theme");
+        } catch (_) {
+          stored = null;
+        }
+        var useDark = stored !== "light";
+        document.documentElement.classList.toggle("dark", useDark);
+      })();
+    </script>
     <link rel="icon" type="image/png" href="/logo.png" />
     <title>小智管理台</title>
   </head>

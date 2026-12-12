@@ -21,7 +21,13 @@ import { useState } from "react";
 export function useApiQuery<T>(
   queryFn: () => Promise<T>,
   deps: unknown[] = [],
-): { data: T | null; error: string | null; loading: boolean; updatedAt: number | null; refetch: () => Promise<void> } {
+): {
+  data: T | null;
+  error: string | null;
+  loading: boolean;
+  updatedAt: number | null;
+  refetch: () => Promise<void>;
+} {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   // 自行持有 error：对齐旧版「run 开始立即 setError(null)」的时序——ahooks 内部 error
   // 会残留到本次请求落定，切换 deps 加载期间会短暂显示上一轮旧错误。

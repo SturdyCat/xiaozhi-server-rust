@@ -36,7 +36,7 @@ client/admin-web/
   src/
     main.tsx  App.tsx  router.tsx  index.css
     lib/      utils.ts(cn) / api.ts(API baseURL) / platform.ts(能力检测) / nav.ts(导航单一数据源) / clipboard.ts(copyText 三级降级)
-    components/AppShell.tsx        浅色侧边栏 + 内容区
+    components/AppShell.tsx        侧边栏 + 内容区（顶栏含主题切换）
     components/ui/                 shadcn CLI 真实生成：button/card/badge/separator
     pages/                         8 个占位页 + 共用 PlaceholderPage
   src-tauri/
@@ -152,7 +152,9 @@ client/admin-web/
 
 ## 主题
 
-`src/index.css` 首行 `@import "tailwindcss";`，其后是 shadcn 默认浅色 CSS variables（neutral）。不引入暗色主题切换，与现有 GearUI 浅色口径一致（旧端已归档）。
+默认暗色，可在顶栏切换。`src/index.css` 首行 `@import "tailwindcss";`，紧随其后是 `@custom-variant dark (&:is(.dark *));`：所有 `dark:` 变体统一由 `<html>` 上的 `.dark` class 驱动，不走系统 `prefers-color-scheme`，避免两个真相源。`:root` 保留 shadcn 默认浅色 CSS variables（neutral）作兼容底，`.dark` 定义全套暗色 CSS variables（`color-scheme: dark`，以及 background/foreground/card/popover/primary/secondary/muted/accent/destructive/border/input/ring/chart-1..5 与 sidebar 全族），`@theme inline` 映射保持不变。
+
+`index.html` 的 `<head>` 内联脚本在首屏前读取 localStorage 键 `admin-web-theme`（只有 `light` 表示浅色，缺省或异常值一律按 `dark`）为 `<html>` 加/移除 `dark` class，`color-scheme` meta 为 `dark light`，避免白屏闪烁；运行期切换入口是 `AppShell.tsx` 顶栏的 Sun/Moon outline 按钮（aria-label/title 随状态变化），点击同步切换 `.dark` class 并写回 `admin-web-theme`。
 
 ## 页面迁移（已启动）
 
@@ -215,7 +217,7 @@ client/admin-web/
 2. GUI 启动 `pnpm tauri dev` / `pnpm tauri build`；编译侧只做 `cargo check` 与 `cargo test`（URL scheme 白名单 + 窗口加载模式决策单元测试）。Tauri 首次编译会下载并编译大量依赖，耗时明显长于前端构建。
 3. `/em/` iframe 接入——**已在 W12 实现**（DevicehubPage + `emEmbed.ts`，见「Devicehub 页（已迁移）」）。
 4. 真实业务页面迁移：Overview / Devices / Console / Files 已迁移，**Config 18 段全部迁移**（C0–C7），**Plugins 已迁移**（见「Plugins 页（已迁移）」），**devicehub 已迁移**（见「Devicehub 页（已迁移）」），**Settings 已迁移**（见「Settings 页（已迁移）」），**Testbench W14a 已迁移纯文本部分**（见「Testbench 页（W14a 纯文本部分）」），W14b 硬件桥接进行中；EchomusePage 占位页保留。
-5. 暗色主题、微前端、Rust server 源码改动与 CORS 层改动。
+5. 微前端、Rust server 源码改动与 CORS 层改动。
 6. `remote.urls` 远程 IPC 授权：本轮查证后二选一明确**不配置**（见「插件」），生产服务器页面模式下插件 IPC 被 ACL 拒绝，剪贴板走浏览器降级链；不为此加异步能力探测或额外 UI。
 7. 除 `@tauri-apps/plugin-clipboard-manager` 外的任何插件（清单与依据见「插件」），以及 `clipboard-manager:allow-read-text` 读权限。
 8. mDNS 发现与服务器地址配置页：局域网/生产部署需显式设置 `XIAOZHI_ADMIN_URL`，本轮只提供默认值 `http://127.0.0.1:8000`。

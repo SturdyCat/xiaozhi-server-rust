@@ -56,7 +56,7 @@ export function PlaceholderPage({
           </dl>
           <Separator />
           <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-            <li>界面使用 shadcn/ui 组件与默认浅色主题。</li>
+            <li>界面使用 shadcn/ui 组件，默认暗色主题，可在顶栏切换。</li>
             {notes.map((note) => (
               <li key={note}>{note}</li>
             ))}
