@@ -1,51 +1,5 @@
-# Gradle
-.gradle/
-build/
-**/build/
-!gradle/wrapper/gradle-wrapper.jar
-
-# Android
-local.properties
-*.iml
-.idea/
-captures/
-
-# iOS / macOS（Xcode）
-# ⚠️ 用 xcuserdata/ 全局匹配（* 不跨目录分隔符，*.xcodeproj/xcuserdata/ 匹配不到深层路径）
-Pods/
-DerivedData/
-xcuserdata/
-*.xcuserstate
-iosApp.xcworkspace/
-
-# HarmonyOS
-.gradle/
-**/node_modules/
-.hvigor/
-**/oh_modules/
-**/build/default/
-**/build/**/libs/
-*.hap
-*.app
-**/resources/base/profile/backup_config.json
-
-# KMP / Kuikly 产物
-**/outputs/
-# ⛔ 不要写 `**/kuikly/`：该模式会连源码路径 com/tencent/kuikly/** 一起忽略。
-#    sharedCompose 的 material3 补丁（ListItem/RadioButton/SegmentedButton）曾因此
-#    从未入库——本机能编（文件在本地），ACR 从 git 拉代码必报
-#    「Unresolved reference ListItemColors / RadioButton / SegmentedButton」。
-#    Kuikly 的产物目录都落在 */build/ 与 */outputs/ 下，已被上面两条覆盖，无需额外规则。
-
-# h5App web 产物：index.html 入库（必须保留）；nativevue2.js / h5App.js / *.map
-# 是 :apps:h5App:publishWeb 构建输出，不入库（Docker web 阶段自行构建）。
-apps/h5App/web/*.js
-apps/h5App/web/*.js.map
-# 官方设备管理页（原样 vendor）的**发布产物**：源在 apps/h5App/em/（入库），
-# web/em/ 由 :apps:h5App:syncEmAssets 拷出，不入库。
-apps/h5App/web/em/
-# ⚠️ kotlin-js-store/yarn.lock（Kotlin/JS 的 npm 依赖锁）**必须入库**：
-# 没有 lockfile 时 yarn 自行解析传递依赖，与仓库锁定值漂移（xiaoya 实测 @types/node 26.4.1 → 26.6.2）。
+# 旧 Kotlin/Kuikly/Gradle 端的忽略规则已随源码删除；
+# 当前管理台为 client/admin-web，其忽略规则见 client/admin-web/.gitignore。
 
 # OS
 .DS_Store

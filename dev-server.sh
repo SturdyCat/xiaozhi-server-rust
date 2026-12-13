@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Real Rust admin/API server, explicitly without inference or model dependencies.
-# W15-1：管理台静态目录默认切到 client/admin-web/dist（React SPA + /em/ 白名单 4 文件）。
-# 软下线第一波：旧端 Kotlin/Kuikly web 产物保留在仓库，但本脚本不再触发 Gradle publishWeb。
+# 管理台静态目录默认 client/admin-web/dist（React SPA + /em/ 白名单 4 文件）。
+# 旧端 Kotlin/Kuikly 已删除，前端构建走 pnpm。
 set -euo pipefail
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 DEFAULT_WEB="$ROOT/client/admin-web/dist"
 if [[ "${1:-}" == "--build-web" ]]; then
-  # 兼容旧调用：不再触发 Gradle publishWeb；构建链已改为 pnpm（见下方提示）。
+  # 兼容旧调用：旧端已删除，构建链为 pnpm（见下方提示）。
   shift
   printf 'Note: --build-web is deprecated and no longer builds anything (legacy UI soft-offline).\n' >&2
   printf 'Build the React admin instead: pnpm --dir client/admin-web build\n' >&2

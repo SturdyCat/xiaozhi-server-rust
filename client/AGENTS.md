@@ -1,6 +1,6 @@
 # 前端客户端指引
 
-继承[根指引](<../AGENTS.md>)。本文件只放前端平台/构建边界与入口链接；页面和表单维护见 [React 管理台指引](<admin-web/AGENTS.md>)，旧 Kotlin/Kuikly 管理台已 W15 软下线归档（源码保留但不再构建，见 [W15 资产盘点归档](<../docs/plans/admin-web-migration/w15-legacy-assets-research.md>)）。
+继承[根指引](<../AGENTS.md>)。本文件只放前端平台/构建边界与入口链接；页面和表单维护见 [React 管理台指引](<admin-web/AGENTS.md>)。旧 Kotlin/Kuikly 管理台已下线删除，下线形态与回滚边界见[部署说明](<../docs/deployment.md>)。
 
 ## 当前管理台（admin-web）
 
@@ -15,10 +15,10 @@ pnpm --dir admin-web typecheck
 pnpm --dir admin-web build
 ```
 
-## 旧端 Kotlin/Kuikly 管理台（W15 软下线归档，保留不构建）
+## 旧端 Kotlin/Kuikly 管理台（已下线删除）
 
-- 旧端源码位于 `shared/`（commonMain / macosArm64Main 管理台与配置页）、`gearuiKit/`（vendored GearUI）、`apps/macosApp/`（Mac Catalyst 原生桥与语音测试台）、`apps/h5App/em/`（官方 `/em/` 页源目录，13 文件保留）。
-- W15 起旧端不再参与生产构建；其维护说明与契约数字均保留为史料，不作现行实现依据（[W15 资产盘点归档](<../docs/plans/admin-web-migration/w15-legacy-assets-research.md>)）。
+- 旧端源码（`shared/`、`gearuiKit/`、`apps/macosApp/` 及各旧宿主、Gradle 构建链）已删除；历史取舍与回滚边界见[部署说明](<../docs/deployment.md>)「旧端下线形态与回滚边界」。
+- `apps/h5App/em/`（官方 `/em/` 页源目录，13 文件）**保留**，`sync-em.mjs` 白名单 4 文件同步进 `dist/em/`。
 
 ## 上级入口
 
@@ -27,5 +27,3 @@ pnpm --dir admin-web build
 ## 下级入口
 
 - [React 管理台](<admin-web/AGENTS.md>)：当前管理台开发环境与维护入口。
-- [旧端 Kotlin 管理台（归档）](<shared/src/commonMain/kotlin/com/xiaozhi/admin/AGENTS.md>)：W15 前跨端页面、表单与配置契约，已归档。
-- [旧端 macOS 宿主（归档）](<apps/macosApp/AGENTS.md>)：Mac Catalyst 原生桥与语音测试台，已归档。

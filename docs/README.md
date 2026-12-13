@@ -15,19 +15,19 @@
 | EchoMuse 设备入口（Echo Dot 2 / emOS 直连） | [EchoMuse 说明](<echomuse.md>)、[模块指引](<../server/src/device/echomuse/AGENTS.md>)、[手动安装 emOS](<emos-manual-install.md>)（脚本 `tools/emos_install.py`）、[上游 Dot 2 交互/控制文档整理](<echomuse/>) |
 | 会话、推理闸门与分段延迟 | [会话](<../server/src/workflow/session/AGENTS.md>)、[推理](<../server/src/workflow/pipeline/inference/AGENTS.md>)、[指标](<../server/src/observability/metrics/AGENTS.md>) |
 | HTTP、配置更新与观测接口 | [网关](<../server/src/gateway/ws/AGENTS.md>)、[配置端点](<../server/src/gateway/ws/config/AGENTS.md>) |
-| 插件、注册表与能力维护 | [插件层](<../plugins/AGENTS.md>)（含[注册表](<../plugins/registry/AGENTS.md>)、[LLM](<../plugins/llm/AGENTS.md>)、[TTS](<../plugins/tts/AGENTS.md>)）；**当前契约 0.2 权威说明**：[WASM 插件平台](<../plugins/wasm/AGENTS.md>)；历史设计与设备公共能力三层架构见[方案 v4 长文](<designs/wasm-plugin-platform.md>)、[设备公共能力模块](<../server/src/device/capabilities/mod.rs>) |
+| 插件、注册表与能力维护 | [插件层](<../plugins/AGENTS.md>)（含[注册表](<../plugins/registry/AGENTS.md>)、[LLM](<../plugins/llm/AGENTS.md>)、[TTS](<../plugins/tts/AGENTS.md>)）；**当前契约 0.2 权威说明**：[WASM 插件平台](<../plugins/wasm/AGENTS.md>)；设备公共能力见[设备公共能力模块](<../server/src/device/capabilities/mod.rs>) |
 | 人格与记忆 | [人格](<../plugins/soul/AGENTS.md>)、[记忆](<../plugins/memory/AGENTS.md>) |
 | MCP、OTA、音色探测与文件管理 | [MCP](<../server/src/workflow/mcp/AGENTS.md>)、[OTA](<../server/src/device/firmware/AGENTS.md>)、[音色](<../server/src/device/voices/AGENTS.md>)、[文件管理](<../server/src/gateway/files/AGENTS.md>) |
 | NLU 动态技能、模型构建与效果验收 | [模型唯一识别与完整默认技能清单](<model-only-skills.md>)、[稳定技能能力/持久任务](<../server/src/skills/AGENTS.md>)、[构建/候选测试契约](<../server/src/gateway/ws/nlu_build/AGENTS.md>)、[2026-11-01 真实验证及发布边界](<nlu-model-validation-20261101.md>)、[2026-11-02 构建修复与同输入对照](<nlu-model-validation-20261102.md>) |
-| 语音主流程、节点测试与公共 SVG UI | [重组与验证记录](<voice-pipeline.md>)、[节点测试样本](<node-test-samples.md>) |
-| React 管理台与 /em/ 官方页 | [admin-web 指引](<../client/admin-web/AGENTS.md>)、[em 官方页源目录](<../client/apps/h5App/em/README.md>)；旧 Kotlin/Kuikly 管理台已 W15 软下线归档，见 [W15 资产盘点](<plans/admin-web-migration/w15-legacy-assets-research.md>) |
+| 语音主流程、节点测试与公共 SVG UI | [节点测试样本](<node-test-samples.md>)；流程节点与工作流编排见[架构概览](<architecture.md>) |
+| React 管理台与 /em/ 官方页 | [admin-web 指引](<../client/admin-web/AGENTS.md>)、[em 官方页源目录](<../client/apps/h5App/em/README.md>)；旧 Kotlin/Kuikly 管理台已删除，下线形态与回滚边界见[部署说明](<deployment.md>) |
 | 测试与回归 | [测试入口](<../server/tests/AGENTS.md>) |
 
 当前行为以源码、测试和邻近维护说明为准。字段与默认值核对对应类型和[配置样例](<../server/config.example.toml>)；热生效档位由注册表元数据唯一声明，不在文档中另维护复制表。
 
 ## 文档目录结构
 
-根 `docs/` 只放**当前说明**；历史资料按性质进入三个子目录，子目录内部同样按主题组织、不平铺。契约类当前事实以 `server/wit/plugin.wit` 与 `plugins/wasm/AGENTS.md` 为唯一权威，`designs/` 里的方案 v4 长文只作历史记录：
+根 `docs/` 只放**当前说明**；仍有效的架构决策与通用洞见已内联进 `architecture.md` / `deployment.md`，旧端历史长文已清理。契约类当前事实以 `server/wit/plugin.wit` 与 `plugins/wasm/AGENTS.md` 为唯一权威：
 
 ```
 docs/
@@ -39,45 +39,18 @@ docs/
 ├── node-test-samples.md      节点测试：快照、输入与样本
 ├── voice-pipeline.md         语音主流程重组与验证记录
 ├── echomuse/                 上游 EchoMuse Dot 2 交互/控制文档（中文整理版）
-├── plans/                    计划、路线与轮次设计（历史交付记录）
-├── designs/                  功能设计长文（历史）
-└── research/                 调研、评估与分析（过期提案归档）
+├── plans/                    仍有效的跨模块决策记录
+└── voiceflow-*               当前工作流 UI 需求/架构/图（现行真源）
 ```
 
-### plans/ 计划与轮次设计
+### plans/ 计划与决策记录
 
 | 文档 | 内容 |
 |---|---|
-| [总体实施计划](<plans/overall-implementation-plan.md>) | 两路工作合并的分阶段路线图与 Phase 0 交付记录 |
-| [P1 增量 PRD](<plans/p1-features-prd.md>) | P1-5 / P1-6 / P1-7 / P1-9 / P1-10 需求与验收 |
-| [P1 第一轮设计](<plans/p1-round1-design.md>) | 引擎健康自检 + 记忆多后端注册表 |
-| [第 2 轮设计](<plans/p2-round2-design.md>) | MCP 清单驱动动作模型 + 本地 RAG 后端 |
-| [第 3 轮设计](<plans/p3-round3-design.md>) | 配置预设 + 每设备 overlay |
-| [ESP 兼容与延迟计划](<plans/esp-compat-and-latency-plan.md>) | 整条语音流水线延迟与性能优化方案 |
 | [server 模块重构方案](<plans/server-module-refactor-plan.md>) | 按业务功能模块重组 `server/src` 的决策记录（已实施） |
+| [工作流管理台 PRD](<plans/voiceflow-admin-ui-prd.md>)、[架构](<plans/voiceflow-admin-ui-architecture.md>) | 当前工作流 UI（`VAD → ASR → NLU → LLM → TTS` 与过渡节点跳转配置）需求与架构真源 |
 
-### designs/ 功能设计长文
-
-| 文档 | 内容 |
-|---|---|
-| [插件架构统一](<designs/plugin-architecture-unification.md>) | 改造前盘点、描述符与宿主、LLM 护栏、配置约定、管理页与分期实施 |
-| [WASM 插件平台（历史设计长文）](<designs/wasm-plugin-platform.md>) | **历史文档 / 状态：描述 v0.1 契约（`xiaozhi:plugin@0.1.0`）与方案 v4 阶段，§5 契约清单、§9 阶段表、§10 测试计数均为当时快照**。内容：DSH 概念映射、控制面/数据面分离铁律、沙箱预算、扩展点回退、P0–P8 阶段与 P9 设备公共能力三层架构（hot path native 直连，WASM 仅低频可选）。当前契约 `xiaozhi:plugin@0.2.0` 以 [server/wit/plugin.wit](<../server/wit/plugin.wit>) 与 [plugins/wasm/AGENTS.md](<../plugins/wasm/AGENTS.md>) 为准 |
-| [人格与图记忆](<designs/soul-and-graph-memory-plan.md>) | 集成背景、上游尽调、人格档案、记忆数据流、界面与提示词调研 |
-| [管理台界面设计与验收记录](<designs/admin-ui-design.md>) | 管理页信息架构、配置与上下文页面、健康和记忆的前端验收 |
-| [三项缺口设计](<designs/gap-implementation-design.md>) | 推理并发闸门、TTFA 分段指标、残句定时 flush 的设计与实施记录 |
-| [TinyBERT NLU 训练流水线](<designs/tinybert-nlu-train-pipeline.md>) | 配置界面一键重训模型方案（设计稿，未实施） |
-
-### research/ 调研与评估（过期提案归档）
-
-以下为**未被采纳的提案**的调研与评估记录，保留证据链与取舍；当前能力以源码、测试与各模块 `AGENTS.md` 为准。
-
-| 文档 | 内容 |
-|---|---|
-| [架构提案评估](<research/arch-proposal-review.md>) | 差距核实 + 价值审查合并归档；结论：可作设计参考，不作实施清单 |
-| [Wyoming Provider 调研与评估](<research/wyoming-provider.md>) | 协议事实卡 + 需求清单 + 可行性评估合并归档；结论：未采纳 |
-| [MQTT+UDP Transport 评估](<research/mqtt-udp-transport-assessment.md>) | 需求真实性与接入成本；结论：现在不做 |
-| [架构优化分析](<research/architecture-optimization-analysis.md>) | 参考 Golang 版的分模块优化分析（总体计划的上游输入） |
-| [代码简化分析](<research/code-simplification-analysis.md>) | server + client/shared 分模块简化分析报告 |
+旧端设计长文、已完成轮次方案与过期提案调研已清理；其中仍有效的架构决策与通用洞见（音频桥 X/Y/Z 取舍、状态上报≠故障自愈、双取消源、三段缓冲、未采纳提案触发条件）见[架构概览](<architecture.md>)「设计原则与证据链摘要」，旧端下线形态与回滚边界见[部署说明](<deployment.md>)。证据原文可从 git 历史检索。
 
 ## 文档维护规则
 

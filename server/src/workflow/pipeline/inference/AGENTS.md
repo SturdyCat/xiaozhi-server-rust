@@ -3,7 +3,7 @@
 本模块维护跨会话推理限流：[Engines](<../../../runtime/mod.rs>) 挂 `InferenceGates`（ASR/TTS 各一把信号量），包在现有 `spawn_blocking` 调用点外。许可数默认值、排队记账与 TTS 热切换对账以[源码](<../inference.rs>)、[测试](<tests.rs>)和注册表元数据为准。
 
 > **历史设计 / 实施记录**：以下为原《三项缺口实施方案（gap-implementation-design）》§0–1，保留原章节编号及当时的结论，不代表所有提案均已落地。
-> 文中 `§N` 指原长文对应章节，完整历史记录见[三项缺口设计](<../../../../../docs/designs/gap-implementation-design.md>)；当前行为先读本文件、源码与测试。
+> 文中 `§N` 指原长文对应章节（原文已清理）；当前行为先读本文件、源码与测试。
 
 > 架构师：高见远（software-architect）｜日期：2026-10-13｜状态：✅ 已实施（2026-10-14，工程师寇豆码）
 > 实施裁决：许可数默认值取读法 b（默认 1 路，`[asr]/[tts].max_concurrent`）；macApp 管理页渲染（T05 客户端部分）经 team-lead 裁决不做。

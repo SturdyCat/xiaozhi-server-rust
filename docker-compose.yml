@@ -11,9 +11,9 @@
 #   5. 停止：      docker compose down
 #
 # 说明：
-#   - 镜像由 Dockerfile 三阶段构建：web 阶段构建 Kuikly H5 管理页（client 工程）+
-#     Rust 阶段编译 server（--features sherpa,wasm-plugins），运行时同源托管管理页
-#     与 /api；WASM 宿主随二进制交付，但镜像不预置任何业务组件。
+#   - 镜像由 Dockerfile 分阶段构建：admin-web 阶段构建 React SPA（含 /em/ 官方页）+
+#     Rust 阶段编译 server（--features sherpa,nlu,wasm-plugins），运行时同源托管管理页
+#     与 /api；WASM 宿主随二进制交付，但镜像不预置任何业务组件。旧端 Kotlin/Kuikly 已删除。
 #     浏览器访问 http://<host>:8000/ 即管理后台（配置页读写 SQLite 配置库 data.db）。
 #   - 运行时需挂载模型目录；模型目录必须可写（不要挂 :ro）：
 #     入口脚本会在缺失时写入 ./server-data 并持久化。

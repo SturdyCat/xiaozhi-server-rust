@@ -1,0 +1,89 @@
+classDiagram
+    direction LR
+
+    class WorkflowStrip {
+        +render() ReactElement
+        +onNodeClick(id: WorkflowNodeId) void
+    }
+    class WorkflowNode {
+        +def: WorkflowNodeDef
+        +active: boolean
+        +render() ReactElement
+    }
+    class ConfigWorkspace {
+        +props: ConfigWorkspaceProps
+        -panelNode: WorkflowNodeId|null
+        -tab: PanelTab
+        +selectSection(id: string) void
+        +render() ReactElement
+    }
+    class NodePanelTabs {
+        +node: WorkflowNodeId
+        +tab: PanelTab
+        +render() ReactElement
+    }
+    class NodeTestPanel {
+        +nodeId: MainNodeId
+        +session: BenchSession
+    }
+    class WorkflowBindingsPanel {
+        +positionId: TransitionNodeId
+        +projection: WorkflowProjection
+        +bindings: Binding[]
+        +commitToDraft() void
+    }
+    class WorkflowValidatePanel {
+        +config: WorkflowConfig|null
+        +result: ValidateResult|null
+    }
+    class NluToLlmHints {
+        +onJump(sectionId: string) void
+    }
+    class ConfigDraftContext {
+        <<interface>>
+        +draft: JsonObject
+        +getField(path: string) JsonValue
+        +setField(path: string, v: JsonValue) void
+        +save() Promise
+        +discard() void
+    }
+    class useBenchSession {
+        <<hook>>
+        +session: BenchSession
+        +connect(token: string) void
+        +testLlm() void
+        +testNlu() void
+    }
+    class BenchSessionView {
+        +render() ReactElement
+    }
+    class TestbenchPage {
+        +render() ReactElement
+    }
+    class workflowApi {
+        <<module>>
+        +getWorkflow() Promise~WorkflowProjection~
+        +validateWorkflow(cfg) Promise~ValidateResult~
+    }
+    class workflowDeepLink {
+        <<module>>
+        +parseNodeDeepLink(p, tauri) NodeDeepLink
+        +buildNodeUrl(node, tab) string
+    }
+
+    WorkflowStrip "1" *-- "11" WorkflowNode : renders
+    WorkflowStrip ..> workflowDeepLink : buildNodeUrl
+    WorkflowNode ..> ConfigWorkspace : navigate /config?node=
+    ConfigWorkspace "1" *-- "1" NodePanelTabs : hosts
+    ConfigWorkspace ..> workflowDeepLink : parseNodeDeepLink
+    ConfigWorkspace ..> ConfigDraftContext : uses (reuse)
+    NodePanelTabs "1" *-- "1" NodeTestPanel : tab=test
+    NodePanelTabs "1" *-- "1" WorkflowBindingsPanel : transition config
+    NodePanelTabs "1" *-- "1" WorkflowValidatePanel : transition validate
+    WorkflowBindingsPanel "1" *-- "1" NluToLlmHints : link.nlu.llm only
+    WorkflowBindingsPanel ..> workflowApi : getWorkflow
+    WorkflowBindingsPanel ..> ConfigDraftContext : setField(workflow)
+    WorkflowValidatePanel ..> workflowApi : validateWorkflow
+    NodeTestPanel "1" *-- "1" useBenchSession : owns one instance
+    BenchSessionView "1" *-- "1" useBenchSession : owns one instance
+    TestbenchPage --> BenchSessionView : thin shell

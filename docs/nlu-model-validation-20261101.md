@@ -1,6 +1,6 @@
 # NLU 配置、模型构建与真实推理验证（2026-11-01）
 
-> **归档说明（归档波次：W15-2，旧端软下线）**：本文为 2026-11-01 NLU 模型验证 原文，文中「Kuikly / GearUI / gearuiKit / client/shared / publishWeb / h5App/web / sharedCompose」等均为当时旧端口径，**保留史实、不作现行实现依据**。当前管理台为 `client/admin-web`（React + Vite + shadcn/ui + Tauri 2，生产静态目录 `client/admin-web/dist`）；见 [admin-web 指引](<../client/admin-web/AGENTS.md>) 与 [W15 资产盘点归档](<./plans/admin-web-migration/w15-legacy-assets-research.md>)。
+> **归档说明**：本文为 2026-11-01 NLU 模型验证原文，文中「Kuikly / GearUI / gearuiKit / client/shared / publishWeb / h5App/web / sharedCompose」等均为当时旧端口径，**保留史实、不作现行实现依据**。当前管理台为 `client/admin-web`（React + Vite + shadcn/ui + Tauri 2，生产静态目录 `client/admin-web/dist`）；见 [admin-web 指引](<../client/admin-web/AGENTS.md>) 与[部署说明](<deployment.md>)「旧端下线形态与回滚边界」。
 
 ## 范围与结论
 
@@ -185,7 +185,7 @@ NAS 验证时专门使用 `1.0` 诊断阈值，上表决策由同模型置信度
 - [构建端点](<../server/src/gateway/ws/nlu_build.rs>)：直接读 SQLite 保存态，拒绝过期 revision 和读取失败，不回退 live 快照；每次独立 UUID 工作与模型目录，保存输入、脚本、依赖镜像及模型文件指纹。训练成功只产生候选，不自动启用。
 - [候选测试端点](<../server/src/gateway/ws/nlu_model.rs>)：只接收受管 `build_id`，核对清单与产物后独立真实 ONNX 推理，使用候选源配置阈值，返回 `measurement=real_onnx_inference`、`executed=false`；不经过规则、不修改生产开关、不执行技能。管理鉴权、开发模式禁用、输入边界和并发限制保留。
 - [技能目录](<../plugins/skill/mod.rs>)：配置新增无槽位技能可进入规则、模型标签解析及 LLM 白名单；`other` 正常拒识，不当未知技能异常；分类命中必填参数技能时不编造参数、不让空槽位解析打断会话，交回后续安全抽取。真实分类器错误和未知标签仍失败关闭。
-- [控制面板](<../client/shared/src/commonMain/kotlin/com/xiaozhi/admin/ConfigNluModelCard.kt>)：简洁模式可新增技能，必须先保存才构建；独立候选测试核对版本/指纹/真实推理证据；明确采用后经原有唯一配置保存管线提交。不新增第二套配置提交，也不把一个通过正例称为生产验收。
+- 控制面板（当时为旧端 Kotlin `ConfigNluModelCard`，现已由 `client/admin-web/src/components/config/NluSection.tsx` 承接）：简洁模式可新增技能，必须先保存才构建；独立候选测试核对版本/指纹/真实推理证据；明确采用后经原有唯一配置保存管线提交。不新增第二套配置提交，也不把一个通过正例称为生产验收。
 - [Docker 构建](<../Dockerfile>)包含训练脚本编译输入；服务执行 `include_str!` 内嵌的受信源码，镜像只供 ML 依赖，缺失时才拉取并固定实际 image id。文件管理上传的脚本不能通过该接口执行。构建状态为进程内，重启后已知版本仍可凭持久清单测试；无候选历史列表、自动清理或取消任务功能。
 
 ## 本地源码与跨端验证结果

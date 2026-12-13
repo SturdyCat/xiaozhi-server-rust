@@ -13,20 +13,17 @@
 #   自动构建规则】（或把它输出的 tag 改名），让 GHA 成为该 tag 的唯一来源。
 #
 # 构建档位（结合 GHA runner 特性放宽）：ubuntu-24.04 标准机 4 vCPU / 16GB 内存，远高于
-#   ACR 4-8GB 构建机。Dockerfile 各内存/并行档已 ARG 化，**默认值 = ACR 校准档**
+#   ACR 4-8GB 构建机。Dockerfile 的 CARGO_BUILD_JOBS 已 ARG 化，默认值 = ACR 校准档 2
 #   （ACR 自动构建不传参，行为不变）；本工作流经 build-args 按 16GB 档覆盖：
 #     CARGO_BUILD_JOBS 2→4            rustc 并行对齐 4 vCPU（单 rustc 峰值 1.5-2.5GB，4 路并发 ~10GB 放得下）
-#     GRADLE_XMX / KOTLIN_DAEMON_XMX 1024m→2048m
-#     NODE_MAX_OLD_SPACE 1024→3072    xiaoya 实测 webpack 峰值 2.8-3.2GB，3072 留余量
-#     GRADLE_MAX_WORKERS 1→2          编译与双 webpack 允许有限并行
-#   web→build 的 COPY --from=web 串行屏障不动：16GB 下两段并跑虽勉强放得下，但省时有限、
-#   叠加峰值贴近上限，不值当。
+#   旧 Gradle/Kotlin/webpack 档位随旧端 web 阶段删除；admin-web→build 串行屏障不动：
+#   16GB 下两段并跑虽勉强放得下，但省时有限、叠加峰值贴近上限，不值当。
 #
 # ♻️ 跨次构建缓存（两层策略，详见 Dockerfile 头部 ♻️ 段）：
-#   L1 层缓存：buildx type=gha,mode=max 把全部 stage 的层跨次复用——只改 server/ 时 web
+#   L1 层缓存：buildx type=gha,mode=max 把全部 stage 的层跨次复用——只改 server/ 时 admin-web
 #     阶段整段命中，只改 client/ 时 Rust 阶段命中，清单不动时依赖层命中。
-#   L2 内容缓存：Dockerfile 的 RUN --mount=type=cache（Gradle 用户主目录 / cargo
-#     registry+git）随 gha 缓存后端一并序列化，层失效时依赖下载也不重来。
+#   L2 内容缓存：Dockerfile 的 RUN --mount=type=cache（cargo registry+git）
+#     随 gha 缓存后端一并序列化，层失效时依赖下载也不重来。
 #   首次运行冷建无缓存，从第二次起生效；GHA 仓库级缓存配额 10GB（LRU 逐出，超限退化为
 #   冷建、不会失败）。
 
@@ -139,14 +136,10 @@ jobs:
           tags: |
             ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/${{ env.IMAGE_NAME }}:${{ inputs.tag }}
             ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/${{ env.IMAGE_NAME }}:sha-${{ steps.meta.outputs.short_sha }}
-          # GHA 16GB/4vCPU 放宽档；Dockerfile 负责以 sherpa + nlu + wasm-plugins + pure-base
+          # GHA 16GB/4vCPU 放宽档；Dockerfile 负责以 sherpa + nlu + wasm-plugins
           # 编译模型/音频运行时、NLU 训练/推理与 WASM 宿主；不传即 Dockerfile 默认值 = ACR 校准档。
           build-args: |
             CARGO_BUILD_JOBS=4
-            GRADLE_XMX=2048m
-            KOTLIN_DAEMON_XMX=2048m
-            NODE_MAX_OLD_SPACE=3072
-            GRADLE_MAX_WORKERS=2
           # 跨次构建缓存（两层策略见文件头 ♻️ 段）：mode=max 连中间 stage 一起导出，
           # 只改一端时另一端整段命中；RUN --mount 内容缓存随 gha 后端一并序列化。
           cache-from: type=gha

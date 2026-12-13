@@ -15,6 +15,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
+import { WorkflowStrip } from "@/components/workflow/WorkflowStrip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -207,6 +208,7 @@ export function AppShell(): ReactElement {
             </Button>
           </div>
         </header>
+        <WorkflowStrip />
         <main className="flex-1 bg-background p-6">
           <Outlet />
         </main>

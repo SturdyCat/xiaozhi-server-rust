@@ -106,10 +106,7 @@ pnpm --dir client/admin-web build  # 修改 UI 后重建 React SPA（--build-web
 | [`docs/architecture.md`](<docs/architecture.md>) | 模块划分、会话流水线、协议设计、部署架构与扩展指引 |
 | [`docs/README.md`](<docs/README.md>) | 文档索引：功能、配置、协议、管理台与模块维护入口 |
 | [`plugins/wasm/AGENTS.md`](<plugins/wasm/AGENTS.md>) | WASM 插件平台**当前说明**：契约 0.2.0、模块清单、并发模型与升级运维纪律 |
-| [`docs/designs/wasm-plugin-platform.md`](<docs/designs/wasm-plugin-platform.md>) | 历史设计长文（方案 v4 / v0.1 契约）：设备公共能力三层架构、沙箱、扩展点回退、P0–P9 阶段与当时验证证据 |
 | [`server/config.example.toml`](<server/config.example.toml>) | 全部配置字段的行内注释（权威） |
-| [`docs/plans/overall-implementation-plan.md`](<docs/plans/overall-implementation-plan.md>) | 路线图与交付状态 |
-| [`docs/plans/p1-features-prd.md`](<docs/plans/p1-features-prd.md>) | 本期功能需求与验收标准 |
 
 ---
 

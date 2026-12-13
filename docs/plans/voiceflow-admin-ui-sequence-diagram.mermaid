@@ -1,0 +1,69 @@
+sequenceDiagram
+    autonumber
+    actor U as 管理员
+    participant WS as WorkflowStrip/WorkflowNode
+    participant R as react-router (HashRouter)
+    participant CW as ConfigWorkspace
+    participant DL as workflowDeepLink
+    participant CD as ConfigDraftContext
+    participant API as workflowApi / configApi
+    participant SV as Server (已存在端点)
+
+    %% ===== 主节点：配置 → 测试 =====
+    U->>WS: 点击主节点 asr
+    WS->>R: navigate(buildNodeUrl("asr","config"))
+    R->>CW: useSearchParams 更新 (?node=asr&tab=config)
+    CW->>DL: parseNodeDeepLink(params, isTauri)
+    DL-->>CW: {node:"asr", tab:"config"}
+    CW->>CW: selectSection(mainNodeToSection("asr")) 写会话记忆
+    CW->>CD: getField(配置字段) （Section 内部沿用）
+    CD-->>CW: draft 值
+    CW->>U: 配置 Tab 渲染 SECTION_COMPONENTS["asr"]（零重复表单）
+    U->>CW: 切「测试」Tab（Tab value → URL tab=test）
+    CW->>DL: normalizePanelTab("test","asr",tauriEnv)
+    alt Web 环境
+        DL-->>CW: "config"（ASR 硬件测试隐藏）
+    else Tauri 环境
+        DL-->>CW: "test"
+        CW->>U: NodeTestPanel → BenchConnectCard + AsrTestPanel
+    end
+
+    %% ===== 配置保存（同一草稿） =====
+    U->>CD: Section 编辑 setField(path, value)
+    U->>CW: 点击 SaveBar「保存配置」
+    CW->>CD: save()
+    CD->>API: putConfig(diffPatch, revision)
+    API->>SV: PUT /api/config (expected_revision)
+    alt 409 冲突
+        SV-->>API: 409 {revision}
+        API-->>CD: ConfigConflictError
+        CD-->>CW: conflict=true（保留 draft，不自动重载）
+    else 成功
+        SV-->>API: {ok,revision,hot,changed_sections}
+        API->>SV: GET /api/config（回读打码/normalize）
+        SV-->>CD: fresh config
+        CD-->>CW: baseline/draft 重置；SaveBar 显示 hot 档位
+    end
+
+    %% ===== 过渡节点：编排 + 校验 =====
+    U->>WS: 点击过渡节点 link.nlu.llm
+    WS->>R: navigate(buildNodeUrl("link.nlu.llm","config"))
+    R->>CW: useSearchParams 更新
+    CW->>DL: parseNodeDeepLink → {node:"link.nlu.llm", tab:"config"}
+    CW->>API: getWorkflow()（useApiQuery）
+    API->>SV: GET /api/workflow
+    SV-->>API: 投影 {positions,plugins,condition_kinds,config,plan,...}
+    API-->>CW: WorkflowProjection
+    CW->>U: WorkflowBindingsPanel（按 position_id 过滤可挂目录）
+    U->>CD: 编辑 bindings → setField("workflow",{version,bindings})
+    U->>CW: 切「校验」Tab
+    CW->>API: validateWorkflow(getField("workflow"))
+    API->>SV: POST /api/workflow/validate
+    alt 合法
+        SV-->>API: {valid:true,version,plan}
+    else 非法
+        SV-->>API: 400 {valid:false,error}
+        API-->>CW: 归一为 {valid:false,error}（不抛裸异常）
+    end
+    CW->>U: 显示「配置校验」结果与 plan
+    U->>CW: 保存（同上 SaveBar 链路，服务端 compile 门控兜底）

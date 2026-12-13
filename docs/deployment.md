@@ -56,4 +56,13 @@ cd server && ~/.cargo/bin/cargo run --release --features sherpa,nlu,wasm-plugins
 - 模型包必须对应[配置样例](<../server/config.example.toml>)路径，使用 model.int8.onnx；Kokoro 中文需要双语整包及词典数据，不选仅英文包。
 - 保存配置失败先看启动记录的配置来源与挂载属主/权限，不把“无外部来源导致 400”误判成热刷新问题。
 
+## 旧端下线形态与回滚边界
+
+管理台已切到 `client/admin-web/dist`（React SPA）；旧 Kotlin/Kuikly 管理台源码与 Gradle 构建链已删除。保留以下取舍依据，供将来回滚或迁移决策使用：
+
+- **三形态取舍**：曾评估①彻底删除 / ②软下线归档 / ③并行灰度。选②的理由：回滚成本最低（改回 `admin_dir` 即可）、与「新壳真机验收待验」不冲突、贴合既有归档口径。③可借 `XIAOZHI_ADMIN_DIR` 环境变量在部署层分流而不改 server 源码；①回滚最难，git 只能恢复入库源码，gitignore 产物需重建。
+- **回滚边界（关键）**：`XIAOZHI_ADMIN_DIR` 环境变量 > SQLite 库内 `server.admin_dir` > 内置默认；改代码默认值/示例文件**只影响空库首启落库**，存量实例的库内旧值不变。Docker 部署镜像已内置 `XIAOZHI_ADMIN_DIR=/app/web`，升级镜像自动生效，但 `GET /api/config` 仍显示库内旧值——env 覆盖不写回，这是已知表现，不要误判为「没切过去」。裸机存量实例二选一：临时用 `export XIAOZHI_ADMIN_DIR=<client/admin-web/dist 绝对路径>` 重启；持久化则经管理页/API 改 `server.admin_dir`。**时序强约束**：先备好 `dist/`（含 `em/`），再切 `admin_dir`，最后才删旧产物；顺序颠倒会让 `/` 返回「管理页面未找到」。
+- **旧产物不可由 git 恢复**：`nativevue2.js`（3.89 MB）/ `h5App.js`（352 KB）/ `web/em/` 均为 gitignore 构建产物，只有 `index.html` 入库。回滚不能只把 `admin_dir` 改回旧路径——必须连旧源码一起从 git 恢复并重跑旧构建，否则 `/` 仍不可用。
+- **`/em/` 源目录单列保留**：`client/apps/h5App/em/` 13 个文件是 EchoMuse 官方设备管理页的唯一来源，与 Kuikly 管理台是两个独立文档、已接入 admin-web devicehub iframe，**不随旧端删除**。浏览器运行时最小集 4 文件（`index.html` + `static/` 三个 js），`sync-em.mjs` 在 `pnpm build` 时只把白名单 4 文件同步进 `dist/em/`（规避 `dashboard.jsx` 源与 `tests/` 下 5 个 `.cjs` 扩散）。
+
 裸机构建与真实依赖从[服务端入口](<../server/AGENTS.md>)继续逐级阅读。

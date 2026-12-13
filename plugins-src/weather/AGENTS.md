@@ -1,6 +1,6 @@
 # weather.official（NMC 天气官方默认插件）
 
-`skill.weather` 扩展点的官方默认实现（P1c 试点——第一个真实源根插件）。设计见根 [WASM 插件平台](<../../docs/designs/wasm-plugin-platform.md>)；宿主回放测试 `plugins/wasm/tests/weather.rs`。
+`skill.weather` 扩展点的官方默认实现（P1c 试点——第一个真实源根插件）。当前契约见 [plugins/wasm/AGENTS.md](<../../plugins/wasm/AGENTS.md>)；宿主回放测试 `plugins/wasm/tests/weather.rs`。
 
 ## 结构与流程
 

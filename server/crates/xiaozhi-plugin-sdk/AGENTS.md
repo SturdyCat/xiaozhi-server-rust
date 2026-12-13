@@ -1,6 +1,6 @@
 # guest SDK（xiaozhi-plugin-sdk）
 
-小智 WASM 插件的 guest 侧 SDK：契约绑定唯一入口 + 运行期分配纪律 + 类型化注册构建器。**独立 crate，不进 server 依赖图**（宿主永不依赖 guest 代码，依赖单向：插件 → 契约 → 宿主）。当前契约 `xiaozhi:plugin@0.2.0`，权威说明见 [plugins/wasm/AGENTS.md](<../../../plugins/wasm/AGENTS.md>)；[方案 v4 设计长文](<../../../docs/designs/wasm-plugin-platform.md>) 属 v0.1 历史记录。
+小智 WASM 插件的 guest 侧 SDK：契约绑定唯一入口 + 运行期分配纪律 + 类型化注册构建器。**独立 crate，不进 server 依赖图**（宿主永不依赖 guest 代码，依赖单向：插件 → 契约 → 宿主）。当前契约 `xiaozhi:plugin@0.2.0`，权威说明见 [plugins/wasm/AGENTS.md](<../../../plugins/wasm/AGENTS.md>)；v0.1 方案 v4 长文已清理。
 
 ## 结构与纪律
 

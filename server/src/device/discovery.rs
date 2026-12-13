@@ -15,7 +15,8 @@
 //! - 广播地址用 [`crate::device::local_ipv4`] 探测默认出口（与启动日志的
 //!   「局域网连接地址」同一口径）；探测失败退回 loopback 并告警（容器部署常见）。
 //!
-//! 客户端契约（macApp 侧实现见 `client/apps/macosApp/XiaoZhiModule+Discovery.m`）：
+//! 客户端契约（旧端 macApp 侧曾实现 `XiaoZhiModule+Discovery.m`，已随旧端删除；
+//! 当前 Tauri 2 客户端按同一契约浏览）：
 //! 浏览 `_xiaozhi-admin._tcp` → 解析出 `A/AAAA + port` → `http://<ip>:<port>` 即 API 基址。
 
 use std::net::Ipv4Addr;

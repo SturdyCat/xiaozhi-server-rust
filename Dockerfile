@@ -12,70 +12,12 @@
 # 本文件必须位于仓库根目录，切勿在 server/ 下执行
 #   `docker build .`（context=server/，找不到本文件）。本机验证：仓库根 `docker build -t xiaozhi-server .`
 #
-# 🚨 构建内存（ACR 构建机内存有限，实测 OOM 表现：构建日志戛然而止、以
-#   `rpc error: ... error reading from server: EOF` 收尾——构建容器被 OOM kill）：
-#   web 阶段的三个 JVM/Node 进程（Gradle / Kotlin daemon / webpack-Node）全部显式限堆，
-#   参数取自 xiaoya-player 实测口径（其 webpack 峰值 2.8-3.2GB，不限堆必被杀）。
-#   上述档位已 ARG 化：**默认值 = ACR 校准档**（ACR 自动构建不传参，行为不变），
-#   ⛔ 默认档不要为了「跑得更快」调高——调高只会重新触发 OOM 中断。GHA 构建
-#   （ubuntu-24.04 标准机 16GB/4vCPU）由 .github/workflows/docker-amd64.yml 的
-#   build-args 按大内存档覆盖，两边档位互不影响。
-#
-# 🚨 2026-10-27 二次复现的结论：**限堆只是必要条件，不是充分条件**。
-#   ⚠️ 更正（同日第三次复现后补记）：同日另有一部分失败日志的断点与下面「第三次复现」
-#   完全一致（停在 jsNpmAggregated），那部分**不是** OOM，是 COPY 漏了 sharedCompose。
-#   判断口径：日志停在配置阶段末尾且无任何 Gradle 异常 → 查 COPY 集合；有 EOF/整机被杀痕迹
-#   且已完成配置 → 才按内存处理。
-#   崩点：web 阶段第 13 步（publishWeb）在 `:shared:compileKotlinJs` fork Kotlin daemon
-#   的瞬间 EOF，之前没有任何 Gradle 异常栈（无 Java heap space / Daemon disappeared）
-#   → 整机 cgroup OOM kill，而非某个堆上限被撑爆。
-#   主因是**并行叠加**：BuildKit 会并行执行没有依赖关系的 stage，`cargo build --release`
-#   （rustc 默认 `-j=CPU 核数`，本依赖树含 ort/tokenizers/sherpa-onnx，单进程 1.5–2.5GB）
-#   与 web 的 Gradle+Kotlin daemon（约 3.5GB）同时驻留，4–8GB 档构建机直接爆。
-#   因此两处硬约束（①参数化为默认 2，GHA 大内存档传 4；②任何档位都勿删）：
-#     ① build 阶段 `CARGO_BUILD_JOBS`（ARG，默认 2）——不限制就按 CPU 核数开满 rustc；
-#     ② build 阶段以 `COPY --from=<静态页 stage>` 建立依赖（W15-1 起为 admin-web，原先为 web）
-#       → 两个阶段严格串行，峰值永不同时出现
-#       （GHA 16GB 下两段并跑虽勉强放得下，但叠加峰值贴近上限且省时有限，同样不放开）。
-#
-# 🚨 2026-10-27 第三次复现的**真正根因**（与前两条内存结论无关，别再按 OOM 调参）：
-#   ACR 日志停在 `Configuration 'jsNpmAggregated' was resolved during configuration time.`
-#   之后一行不出，两次完全同一个断点 → 不是随机 OOM，是确定性失败。
-#   原因：web 阶段的 COPY 集合漏了 `client/sharedCompose`。settings.gradle.kts include 了
-#   `:sharedCompose`，shared/build.gradle.kts 又 `implementation(project(":sharedCompose"))`，
-#   容器里该模块没有构建脚本 → 空 project（`No variants exist`）→
-#   `Could not determine the dependencies of task ':kotlinNpmInstall'` 必失败。
-#   本地能编、ACR 必败，差异就在这里（本机 `:sharedCompose:compileKotlinJs` 有产物 195 KiB）。
-#   修法：COPY 清单层与源码层都要带上 sharedCompose（见下方两处 COPY 与源码断言）。
-#
-# 🚨 2026-10-31 第五次复现：报错形态回到第三次（COPY `"/client/sharedCompose": not found`），
-#   但根因**反转**：`638849b`（GearUI 全量迁移）已删除整个 :sharedCompose 模块——
-#   Kuikly 升 2.30.0 上游补齐了 material3 缺失 API，补丁按预案删除（settings/build 脚本
-#   同步清理，本地三端编译全绿可证），但本文件的 COPY 与源码断言**没有同步删除**，
-#   COPY 一个仓库里已不存在的目录 → buildx 直接失败。修法：删除全部 sharedCompose
-#   COPY/断言/注释（本轮），后续若再引入新模块，COPY 清单与构建脚本必须同一提交内同步。
-#
-# 🚨 2026-10-27 第四次复现：编译全绿后死在业务包 webpack（cgroup OOM 第二形态）。
-#   断点：`:shared:jsBrowserProductionWebpack` 刚打印 webpack patch 已加载即 EOF。
-#   此时配置阶段已过（sharedCompose 修复生效）、:shared 两个 Kotlin/JS 编译全部完成、
-#   无任何编译错误栈 → 整机 OOM 而非堆溢出（Node 堆不足会抛明确的
-#   "JavaScript heap out of memory"；EOF = 构建容器整体被杀）。
-#   峰值格局：Gradle JVM(1280m) + 编译完成后仍驻留的 Kotlin daemon(1024m) + 业务包
-#   webpack Node 三家叠加。material3 补丁入库（2f55b53）后 sharedCompose 源码变大、
-#   业务包 webpack 输入变大，把之前勉强能过的档位顶爆。
-#   修法：编译与 publishWeb 拆成两条 RUN——BuildKit 每条 RUN 是一次性容器，RUN 结束
-#   所有残留进程（含 Kotlin daemon）随之销毁。第一条只做 Kotlin/JS 编译 + 壳打包
-#   （Gradle+daemon 交替，本次日志已证能过）；第二条 publishWeb 时编译产物全部
-#   up-to-date、不再 fork daemon，业务包 webpack 时只剩 Gradle+Node 两家。
-#   ⚠️ 第五次复现真正根因（修正前几次判断）：f14abcc 误把第一条 RUN 的 `RUN …` 整段删掉，
-#   只剩一条 publishWeb 全家桶（编译 + 双 webpack + copy 一次做完），Kotlin daemon + Gradle +
-#   双 webpack Node 三家同驻、峰值顶到最高，业务包 webpack 直接 OOM（日志 `26 executed` 全重编）。
-#   而 2632d8a 本身也漏跑业务包 webpack（只跑了壳），导致 publishWeb 重跑它才 OOM。
-#   正确修法：恢复两条 RUN，且把**业务包 + 壳两个 webpack 都塞进第一条**，让第二条 publishWeb
-#   只剩 copy/verify（或至多重跑 webpack，但编译 up-to-date、不 fork daemon）。见下方两条 RUN。
-#   判断口径更新：本机可复现成功、而 ACR 报 BUILD FAILED 且无具体编译错误时，EOF 与
-#   BUILD FAILED 都算 OOM 形态，区别仅在是否整机杀；只有出现明确编译错误（Module not found /
-#   Unresolved reference / Compilation error）才属代码问题、与内存无关。
+# 🚨 构建内存（ACR 4–8GB 构建机；旧 Gradle/Kotlin web 阶段已随旧端源码删除）：
+#   ① build 阶段 CARGO_BUILD_JOBS（ARG，默认 2；GHA 16GB 档传 4）——本依赖树含
+#      ort/tokenizers/sherpa-onnx，单 rustc 1.5–2.5GB，不限制会按核数开满并 OOM。
+#   ② build 阶段以 `COPY --from=admin-web /src/client/admin-web/dist/index.html
+#      /tmp/.web-stage-done` 建立串行屏障：admin-web 先跑完，cargo 才开始，
+#      峰值永不同时出现。⛔ 两条都是硬约束，任何档位都勿删。
 #
 # 🚨 2026-11-07 第六次复现：**明确编译错误，既不是 OOM 也不是「漏 COPY」**，别再按内存调参：
 #   `error: couldn't read 'src/../../plugins/mod.rs': No such file or directory`
@@ -89,165 +31,29 @@
 #   `find src plugins` 能跑通只证明 /app/plugins 存在，不证明 #[path] 指向的位置正确。
 #   修法：`COPY plugins /plugins`（插件目录落在 crate 根的上一层，与本地「plugins/ 与 server/
 #   平级」语义一致），find 清单同步改成 `/plugins`；源码层的 #[path] 保持不动（改它本地就编译不过）。
-#   ⛔ 与第五次同型：移动源码目录时，`#[path]` 层数 / COPY 目标 / find 清单必须同一提交内同步。
-#   判断口径补充：日志出现 `couldn't read <相对路径>` 这类明确编译错误时，先按 rustc 的
+#   ⛔ 移动源码目录时，`#[path]` 层数 / COPY 目标 / find 清单必须同一提交内同步。
+#   判断口径：日志出现 `couldn't read <相对路径>` 这类明确编译错误时，先按 rustc 的
 #   `#[path]` / `include_*!` 相对层级手算容器内绝对路径，再决定改 COPY 目标还是改源码。
 #
-# 🚨 2026-11-08 第七次复现：**GHA 死在 web 15/16，既不是 OOM / 漏 COPY，也不是编译错误**：
-#   `Could not determine the dependencies of task ':kotlinYarnSetup'` →
-#   `Could not HEAD https://github.com/yarnpkg/yarn/releases/download/v1.22.17/yarn-v1.22.17.tar.gz`
-#   `Received status code 504`（同日 sherpa-onnx-sys 的 GitHub release 端点也 504，见 build 阶段预取层）。
-#   根因：KGP 2.1.21 的 AbstractSetupTask.withUrlRepo 在 :kotlinYarnSetup 求 @Classpath 输入时，
-#   把 GitHub ivy 仓库**临时**注册进根工程 project.repositories（解析完即删）；PREFER_PROJECT 下
-#   project 一旦声明仓库，settings.gradle.kts 的整条仓库链就不参与该 detached configuration，
-#   于是 838db3e 加在 settings 里的 npm 备援源从未被尝试（本地诊断实测：仓库链只剩 GitHub 一个）。
-#   修法：client/build.gradle.kts 用 plugins.withType<YarnPlugin> 清空 downloadBaseUrl →
-#   withUrlRepo 不注册仓库，解析回落到 settings 中两个带 content 过滤的 npm ivy 源（提到链首）；
-#   npm registry 的 yarn-1.22.17.tgz 与 GitHub 归档逐字节同源（sha1 bf910747…），本地冷缓存
-#   实测 5s 下载成功，Node 的 nodejs.org 仓库由 NodeJsSetupTask 独立注入、不受影响。
-#   ⚠️ 判断口径补充：`Could not determine the dependencies of task` + 外部资产端点 5xx 属
-#     「构建依赖下载链」问题：先查该任务的仓库注册层级（project 级动态仓库会挤掉 settings 链），
-#     ⛔ 不要按 OOM 调参，也不要只在 settings 里追加仓库（不会被尝试）。
-# ♻️ 构建缓存（2026-10-28 起，两层正交，详见 workflow 与本文件各 RUN 的 --mount）：
-#   L1 层缓存 —— GHA workflow 以 buildx type=gha,mode=max 跨次构建复用全部 stage 的层：
-#     只改 server/ → web 阶段整段命中不重编；只改 client/ → Rust 阶段命中；
-#     清单不动 → 依赖下载层命中。
-#   L2 内容缓存 —— RUN --mount=type=cache：Gradle 用户主目录（web 三条 RUN 共挂一块）与
-#     cargo registry/git（Rust 两条 cargo RUN 共挂）放命名缓存，层失效（如改了清单）时
-#     依赖/插件不再重复下载；Gradle 发行版由基础镜像提供。⚠️ 产物 target 仍烙进镜像层（dummy 依赖层
-#     设计不变），挂缓存的只有下载与配置类内容——依赖编译产物进层，源码层才能增量。
-#   首次构建冷建无缓存，第二次起生效。GHA 仓库级缓存配额 10GB（LRU 逐出；超限只是退化
-#   成冷建，不会失败）。cache-mount 需要 BuildKit（顶部 # syntax 已声明）；ACR 自动构建
-#   若重新启用，须先确认其构建机支持 BuildKit，否则在 RUN --mount 处解析报错。
-# 阶段（W15-1 软下线第一波：生产 DAG = admin-web → build → runtime）：
-#   web    —— [保留定义，不再进入生产 DAG] Gradle 构建 Kuikly H5 管理页（旧端回滚链）
-#   admin-web —— node/pnpm 构建 React SPA（client/admin-web/dist，含 /em/ 白名单 4 文件）
-#   build  —— 编译 Rust server（--no-default-features --features sherpa,nlu,wasm-plugins，模型/音频运行时 + NLU 训练/推理 + WASM 宿主）
-#   运行时 —— debian-slim：同源托管 管理页(/) + /api + /api/ws，模型缺失由入口脚本按需下载
-#   运行镜像包含底座、WASM 宿主与官方系统级 WASM 插件；用户插件仍经数据卷/管理端上传。
-#   NLU 训练经受限的宿主 Docker 编排。
+#   📚 七次 ACR/GHA 事故的完整复盘（OOM / 漏 COPY / #[path] 层数 / 依赖下载链）
+#      见 git 历史（`git log -p -- Dockerfile`）；其中 KMP/Gradle/webpack 专属结论
+#      已随旧端构建链作废，勿再据此调参。
 #
-# 运行镜像内浏览器访问 `http://<host>:8000/` 即管理页，`/api/config` 读写 SQLite 配置库（data.db），
-# `/api/ws` 供设备（xiaozhi-esp32）WebSocket 接入；静态页与 API 同源，无 CORS 问题。
+# ♻️ 构建缓存：
+#   L1 —— GHA buildx type=gha,mode=max 跨次复用 admin-web / build / system-plugins 各 stage 层；
+#   L2 —— RUN --mount=type=cache：cargo registry/git（build 的两条 cargo RUN 共挂）。
+#   首次冷建无缓存；GHA 仓库级缓存 10GB（LRU 逐出，超限只是退化成冷建）。
+#   ACR 控制台源码自动构建若重新启用，须先确认构建机支持 BuildKit。
 #
-# 🆕 W15-1（软下线第一波）：生产管理页静态产物改由 admin-web stage 自建的 dist/ 提供。
-#   web（Gradle）阶段的**定义与全部旧端源码原位保留**，但文件里不再有任何
-#   `COPY --from=web` 引用，BuildKit 会跳过该阶段 ⇒ 生产镜像不再依赖旧端产物/
-#   Gradle 构建；回滚时仍可在本地重建旧端链（见 w15-production-build-research.md）。
-#   配套：.dockerignore 放开 admin-web/scripts + public/logo.png 的排除例外；
-#   .github/workflows/docker-amd64.yml 的 GRADLE_* / NODE_MAX_OLD_SPACE build-args
-#   按派发要求不动（web stage 不构建时它们变为 inert，详见交付报告）。
-#   ⚠️ ACR 控制台「源码自动构建」是仓库外并行链路，本波不碰（仅登记）。
+# 阶段（生产 DAG = admin-web → build → runtime；system-plugins 派生自 build）：
+#   admin-web —— node/pnpm 构建 React SPA → client/admin-web/dist（含 /em/ 白名单 4 文件）
+#   build —— Rust server（--no-default-features --features sherpa,nlu,wasm-plugins）
+#   system-plugins —— 从源码构建官方 WASM 插件
+#   运行时 —— debian-slim：同源托管 管理页(/) + /api + /api/ws
+#
+# /em/ 官方页唯一来源是 client/apps/h5App/em/（13 文件保留，非管理台资产）。
+# admin-web 的 scripts/sync-em.mjs 在 pnpm build 内将白名单 4 文件同步到 dist/em/。
 # ============================================================
-
-# ---- web 阶段：构建 Kuikly H5 管理页静态产物（client Gradle 工程）----
-# `gradle:8.14.5-jdk17-jammy`：与 client/gradle/wrapper 完全同版本（8.14.5）+ JDK17。
-# 镜像已经安装同版本 Gradle，Docker 直接调用 gradle，不再经 wrapper 重复下载发行包。
-# 首条任务核对镜像内 Gradle 与 wrapper 版本，版本不一致立即失败；本地仍用 ./gradlew。
-# ⚠️ 无需 Android SDK：shared 声明了 com.android.library，但 publishWeb 链路只走 js 目标，
-#    AGP 仅在配置阶段加载、不真编译 Android（xiaoya-player 同形态，空 ANDROID_HOME 实测通过）。
-FROM gradle:8.14.5-jdk17-jammy AS web
-
-WORKDIR /src
-
-# 依赖缓存层：先 COPY 构建清单（settings + 根脚本 + gradle.properties + wrapper + 各模块脚本
-# + Kotlin/JS 的 npm 依赖锁），用一个最轻任务把插件/依赖全部下载进镜像层；
-# 之后 COPY 业务源码不再重复拉依赖（冷构建 ~1.6GB 依赖只发生一次）。
-# ⚠️ kotlin-js-store（yarn.lock）必须带：没有 lockfile 时 yarn 自行解析传递依赖，
-#    与仓库锁定值漂移（xiaoya 实测 @types/node 26.4.1 → 26.6.2）。
-COPY client/gradlew client/gradlew.bat client/gradle.properties client/build.gradle.kts client/settings.gradle.kts ./client/
-COPY client/gradle ./client/gradle
-COPY client/kotlin-js-store ./client/kotlin-js-store
-COPY client/shared/build.gradle.kts client/shared/build.gradle.kts
-COPY client/gearuiKit/build.gradle.kts client/gearuiKit/build.gradle.kts
-COPY client/apps/h5App/build.gradle.kts client/apps/h5App/build.gradle.kts
-WORKDIR /src/client
-# Gradle 用户主目录显式钉到挂载路径（官方 gradle 镜像的默认值，写出来防镜像漂移）。
-# 下方三条 RUN 共挂同一块命名缓存（同一路径即同一份内容）：依赖/插件/
-# 构建缓存（gradle.properties 已开 org.gradle.caching）跨层失效、跨构建复用。
-# Gradle 发行版本体由基础镜像提供，不依赖挂载缓存里恰好有 wrapper/dists。
-ENV GRADLE_USER_HOME=/home/gradle/.gradle
-# 只做配置/下载依赖，不编译业务代码（保持轻）
-RUN --mount=type=cache,target=/home/gradle/.gradle \
-    set -eu; \
-    wrapper_version="$(sed -nE 's/^distributionUrl=.*gradle-([0-9]+(\.[0-9]+)*)-(all|bin)\.zip$/\1/p' gradle/wrapper/gradle-wrapper.properties)"; \
-    installed_version="$(gradle --version | awk '/^Gradle / { print $2; exit }')"; \
-    if [ -z "$wrapper_version" ] || [ "$installed_version" != "$wrapper_version" ]; then \
-      echo "Gradle version mismatch: image=$installed_version wrapper=$wrapper_version; update the web base image and wrapper together" >&2; \
-      exit 1; \
-    fi; \
-    gradle :apps:h5App:help --no-daemon
-
-# 业务源码：shared（KMP 共享层，@Page 页面 + Kuikly 插件打业务包）+ gearuiKit + h5App 壳
-# ⚠️ 上方 WORKDIR 已切到 /src/client（上面那个 help 任务的需要），COPY 的 dest 相对 WORKDIR 解析：
-#    必须写 ./shared、./gearuiKit、./apps/h5App（= Gradle 根 /src/client 下的模块目录，
-#    对应 settings 的 :shared、:gearuiKit、:apps:h5App）。曾误写 ./client/shared，源码实际
-#    落盘 /src/client/client/shared（双层嵌套）：COPY 静默成功，Gradle 侧 shared/ 只有
-#    build.gradle.kts 没有 src → js 源集 NO-SOURCE → KSP 不生成 KuiklyCoreEntry.kt →
-#    打包任务深处 FileNotFoundException。
-COPY client/shared ./shared
-# gearuiKit：:shared 的依赖模块（GearUI 组件库，settings include :gearuiKit）。
-COPY client/gearuiKit ./gearuiKit
-COPY client/apps/h5App ./apps/h5App
-
-# 🚨 源码断言：验证业务源码真的落在了 Gradle 工程期望的位置（而非嵌套错位或上下文缺目录）。
-#   缺失/错位时 Gradle 会把 js 源集判成 NO-SOURCE → KSP 不执行 → KuiklyCoreEntry.kt 不生成
-#   → 打包任务深处抛晦涩的 FileNotFoundException（实测部署链路 409s 才失败）。这里在进入
-#   Gradle 前快速失败，错误信息直指根因。
-RUN if ! (test -d shared/src/commonMain/kotlin \
-          && test -f shared/src/commonMain/kotlin/com/xiaozhi/admin/ConfigPage.kt \
-          && test -d gearuiKit/src/commonMain/kotlin \
-          && test -f apps/h5App/src/jsMain/kotlin/com/xiaozhi/admin/Main.kt); then \
-      echo "❌ web 构建缺业务源码：/src/client/{shared,gearuiKit,apps/h5App}/src 未就位（COPY 目标路径错位或上下文不完整）" >&2; \
-      exit 1; \
-    fi
-
-# 🚨 内存/并行档位（ARG 化，默认 = ACR 4-8GB 构建机校准档，见文件头，勿调高默认值）：
-#   GRADLE_XMX           Gradle JVM 堆（两条 RUN 共用；orchestrator 用不了多大堆）
-#   KOTLIN_DAEMON_XMX    Kotlin/JS 编译 daemon 堆（随 RUN 容器结束销毁）
-#   NODE_MAX_OLD_SPACE   webpack Node 的 V8 老生代上限（MB）
-#   GRADLE_MAX_WORKERS   任务级并发：org.gradle.parallel=false 只管跨 project 并行，
-#                        项目内 worker API（KSP、双 webpack、verifyAdminIcons）仍按此开线程，
-#                        多线程同时持有 AST/IR / bundle 会把峰值再叠一截。
-#   GHA（16GB/4vCPU）经 .github/workflows/docker-amd64.yml build-args 覆盖为放宽档。
-#   -PwebSourceMap=false：生产镜像不调试，关掉 .map 生成（xiaoya 实测省 ~400MB 峰值内存）。
-ARG GRADLE_XMX=1024m
-ARG KOTLIN_DAEMON_XMX=1024m
-ARG NODE_MAX_OLD_SPACE=1024
-ARG GRADLE_MAX_WORKERS=1
-#
-# 🚨 两条 RUN 拆分（见文件头第四次/第五次复现记录，勿合并回一条）：BuildKit 每条 RUN 是一次性
-#   容器，RUN 结束所有残留进程（含 Kotlin daemon）随之销毁。第一条把「编译 + 两个 webpack」全做掉——
-#   业务包 :shared:jsBrowserProductionWebpack 与壳 :apps:h5App:jsBrowserProductionWebpack 都必须在
-#   本条跑，不能留给 publishWeb 重跑（2632d8a 漏跑业务包 webpack，第二条重跑它时 OOM）。
-#   两处 **影响产物的 -P 参数（仅 -PwebSourceMap）必须与下一条 publishWeb 完全一致**，否则
-#   up-to-date 失效、第二条会重新 fork Kotlin daemon，拆分白做。JVM 堆参数（-Xmx /
-#   -Dkotlin.daemon.jvm.options）属 Gradle 自身开销、不进任务指纹，可按阶段独立调，无需一致。
-#   --max-workers（ACR 档=1）：强制编译与两个 webpack 串行，避免双 webpack 并行把峰值再叠
-#   一截（cgroup 小规格顶不住）；大内存档可放宽到 2。
-RUN --mount=type=cache,target=/home/gradle/.gradle \
-    gradle :shared:compileKotlinJs :shared:compileProductionExecutableKotlinJs \
-      :shared:jsBrowserProductionWebpack :apps:h5App:jsBrowserProductionWebpack \
-      --no-daemon --max-workers=${GRADLE_MAX_WORKERS} -PwebSourceMap=false \
-      -Dorg.gradle.jvmargs="-Xmx${GRADLE_XMX} -Dfile.encoding=UTF-8" \
-      -Dkotlin.daemon.jvm.options=-Xmx${KOTLIN_DAEMON_XMX}
-
-# 🚨 第二条 RUN（publishWeb 收尾，第五次复现 OOM 点按单进程处理）：编译 + 两个 webpack 已
-#   up-to-date（第一条跑过同名任务），本条只重新执行聚合任务本身 + 三份 sync Copy + verifyAdminIcons，
-#   不重跑 webpack、不 fork Kotlin daemon（本条 Gradle 仅是 orchestrator）。即使个别 webpack
-#   任务被判定需重跑，因编译 up-to-date 不会重新 fork daemon，峰值也只是 Gradle+Node 两家，
-#   远低于全家桶同驻。--max-old-space-size 是 V8 堆上限，约束 JS 堆而非 Node 全部 RSS：
-#   ACR 档 1024 下调高只会让 Node RSS 更大更易爆 cgroup，调低则 Node 先 heap OOM 报错；
-#   大内存档经 build-args 放宽（xiaoya 实测 webpack 峰值 2.8-3.2GB，GHA 档 3072）。
-RUN --mount=type=cache,target=/home/gradle/.gradle \
-    NODE_OPTIONS="--max-old-space-size=${NODE_MAX_OLD_SPACE}" \
-    gradle :apps:h5App:publishWeb --no-daemon --max-workers=${GRADLE_MAX_WORKERS} -PwebSourceMap=false \
-      -Dorg.gradle.jvmargs="-Xmx${GRADLE_XMX} -Dfile.encoding=UTF-8"
-# W15-1：旧端 publishWeb 的产物断言（web/index.html / nativevue2.js / h5App.js /
-#   web/em/*）已随「生产镜像不再依赖旧端产物」移除。等价校验迁到下面的 admin-web stage：
-#   `pnpm build` 后断言 dist/index.html + dist/em/index.html +
-#   dist/em/static/{adapter.js,dashboard.js,host.js}（+ dist/logo.png）。
-#   web stage 定义完整保留，仅供本地回滚重建旧端时使用。
 
 # ---- admin-web 阶段：构建 React 管理台 SPA + /em/ 白名单资产（W15-1）----
 # dist/ 不入库（client/admin-web/.gitignore），镜像必须自建；Node 22 + pnpm 12.15.0
@@ -295,20 +101,19 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# 🚨 阶段串行屏障（见文件头 2026-10-27 记录，勿删）：BuildKit 默认并行执行没有依赖关系的
-#   stage。W15-1 起 admin-web（node/pnpm + Vite 构建）与 build（cargo 的 rustc 进程群，
-#   本依赖树含 ort/tokenizers/sherpa-onnx，单进程 1.5–2.5GB）并行驻留仍会抬高构建机
-#   峰值内存，4–8GB 档有 OOM 风险。这里读一个 admin-web 阶段产物建立 DAG 依赖：
+# 🚨 阶段串行屏障（见文件头，勿删）：BuildKit 默认并行执行没有依赖关系的 stage。
+#   admin-web（node/pnpm + Vite 构建）与 build（cargo 的 rustc 进程群，本依赖树含
+#   ort/tokenizers/sherpa-onnx，单进程 1.5–2.5GB）并行驻留会抬高构建机峰值内存，
+#   4–8GB 档有 OOM 风险。这里读一个 admin-web 阶段产物建立 DAG 依赖：
 #   admin-web 先跑完，cargo 才开始；文件落 /tmp，不进运行镜像。
 #   代价：总时长 ≈ admin-web + build（原先并行取 max），换峰值内存永不同时出现。
-#   ⚠️ web（Gradle）阶段仍在文件中保留定义（软下线），但已无 `COPY --from=web` 引用，
-#      BuildKit 不会构建它——生产镜像不再依赖旧端产物。
+#   旧端 Gradle web 阶段已删除，静态页唯一来源为 admin-web 阶段。
 COPY --from=admin-web /src/client/admin-web/dist/index.html /tmp/.web-stage-done
 
 # 🚨 rustc 并行度上限（ACR 档默认 2，勿删）：cargo 默认 `-j=CPU 核数`，本依赖树含
 #   wasmtime/cranelift / sherpa-onnx-sys（自带 C++/protobuf codegen），单 rustc 峰值 1.5–2.5GB，
 #   -j4 就能吃掉 8GB 机器的全部内存。2 = 实测能过 ACR 构建机的档位（慢一点，但不会中断）；
-#   GHA（16GB/4vCPU）经 build-args 传 4 对齐核数——上方串行屏障保证与 web 峰值错开，
+#   GHA（16GB/4vCPU）经 build-args 传 4 对齐核数——上方串行屏障保证与 admin-web 峰值错开，
 #   4 路 rustc 并发（最坏 ~10GB）16GB 放得下。ARG 对本阶段后续 RUN 即环境变量，cargo 直读。
 ARG CARGO_BUILD_JOBS=2
 
@@ -451,8 +256,7 @@ WORKDIR /app
 # Rust server 二进制
 COPY --from=build /app/target/release/xiaozhi-server-rust /app/server
 # 同源托管的管理页静态产物（server [server].admin_dir 由下方 ENV 指到 /app/web）。
-# W15-1：只来自 admin-web stage 自建的 React SPA dist/（含 /em/ 白名单 4 文件），
-# 不再 COPY 旧端 Gradle publishWeb 的 web/ 产物；目录名 /app/web 与 ENV 保持不变。
+# 静态页来自 admin-web stage 自建的 React SPA dist/（含 /em/ 白名单 4 文件）。
 COPY --from=admin-web /src/client/admin-web/dist /app/web
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 # 内置配置示例：字段说明参照（配置真源为 SQLite data.db；示例不再作为首启配置生成）

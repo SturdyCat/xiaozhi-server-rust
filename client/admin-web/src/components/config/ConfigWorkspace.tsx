@@ -17,10 +17,22 @@
  * 「同一 AdminPage 持有同一份 ConfigFormState 跨两视图」）——在任一视图的改动
  * 未保存时切换到另一视图不丢草稿；离开 /config 与 /settings 则随 layout 卸载，
  * 与「Provider 只在配置域挂载、其它页面不无端拉取配置」的既有边界一致。
+ *
+ * T04：/config 额外开启 `enableNodeTabs`，用深链 node/tab 驱动节点面板；
+ * 配置 Tab 仍复用 SECTION_COMPONENTS[active] + SaveBar，零重复表单。
+ * T05：过渡位 config 由 WorkflowBindingsPanel 编排 draft.workflow，validate 由
+ * WorkflowValidatePanel 干跑校验；共用同一 SaveBar / 409 / 回读，无第二保存通道。
  */
 
-import { useEffect, useState, type ComponentType, type ReactElement } from "react";
-import { useNavigate } from "react-router-dom";
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { ConfirmDialog } from "@/components/feedback/ConfirmDialog";
 import { useToast } from "@/components/feedback/ToastHost";
@@ -53,12 +65,19 @@ import {
 } from "@/components/config/configSections";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { NodePanelTabs } from "@/components/workflow/NodePanelTabs";
+import { NodeTestPanel } from "@/components/workflow/NodeTestPanel";
+import { WorkflowBindingsPanel } from "@/components/workflow/WorkflowBindingsPanel";
+import { WorkflowValidatePanel } from "@/components/workflow/WorkflowValidatePanel";
 import { useAdvancedMode } from "@/context/AdvancedModeContext";
 import { useConfigDraft } from "@/context/ConfigDraftContext";
 import { getConfigMeta, saveImpactOf } from "@/lib/configApi";
+import { isTauri } from "@/lib/platform";
 import { useApiQuery } from "@/lib/useApiQuery";
 import { useConfigSchema } from "@/lib/useConfigSchema";
 import { cn, formatDateTime } from "@/lib/utils";
+import { parseNodeDeepLink, withTab, type PanelTab } from "@/lib/workflowDeepLink";
+import { isMainNode, isTransitionNode, mainNodeToSection } from "@/lib/workflowNodeModel";
 
 export interface ConfigWorkspaceProps {
   /**
@@ -81,6 +100,11 @@ export interface ConfigWorkspaceProps {
    * devicehub 齿轮弹层先例）；不传则目标不可达时不动作。
    */
   readonly jumpFallbackRoute?: string;
+  /**
+   * T04：是否开启节点面板（深链 node/tab + Tab 行）。仅 /config 开启；
+   * /settings 不传（默认 false），URL 参数与行为保持改造前逐字一致。
+   */
+  readonly enableNodeTabs?: boolean;
 }
 
 /** 未迁移分区的占位卡（当前 18 段已全迁移，作为 findSection 命中但无组件时的防御分支保留）。 */
@@ -146,6 +170,7 @@ export function ConfigWorkspace({
   description,
   sectionIds,
   jumpFallbackRoute,
+  enableNodeTabs = false,
 }: ConfigWorkspaceProps): ReactElement {
   const { advancedMode, toggle } = useAdvancedMode();
   const {
@@ -169,6 +194,14 @@ export function ConfigWorkspace({
   const metaQuery = useApiQuery(getConfigMeta);
   const navigate = useNavigate();
 
+  // T04：节点深链。useSearchParams 是无条件 hook；/settings 不开启该特性时
+  // nodeParam 恒为 null，所有节点分支都不进入，行为与改造前逐字一致。
+  // parseNodeDeepLink 已按 PRD 3.4 归一非法 node/tab，非法值不会流到面板。
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLink = parseNodeDeepLink(searchParams, isTauri());
+  const nodeParam = enableNodeTabs ? deepLink.node : null;
+  const activeTab: PanelTab = nodeParam === null ? "config" : deepLink.tab;
+
   const [active, setActive] = useState<string>(() => {
     // 恢复本视图最后选中段（会话级记忆）；记忆段已不在白名单（防御）或首访时落首段。
     const remembered = LAST_SECTION_BY_VIEW.get(viewId);
@@ -188,6 +221,22 @@ export function ConfigWorkspace({
     }
   }, [loading, revision]);
 
+  // T04：主节点深链覆盖 active 并写回会话记忆；过渡位不改 section 记忆
+  // （T05 编排面板与 section 无关）。无 node / 非法 node 时 nodeParam 为 null，
+  // 完全不触碰 active，保持原「记忆段 → 首段」行为。
+  // 用 layout effect：首次 paint 前同步切到深链 section，避免先闪现记忆段。
+  useLayoutEffect(() => {
+    if (nodeParam === null || !isMainNode(nodeParam)) {
+      return;
+    }
+    const section = mainNodeToSection(nodeParam);
+    if (!sectionIds.includes(section)) {
+      return; // 白名单外防御：不渲染不存在的 section
+    }
+    LAST_SECTION_BY_VIEW.set(viewId, section);
+    setActive(section);
+  }, [nodeParam, viewId, sectionIds]);
+
   const meta = metaQuery.data;
   const metaTitle =
     [meta?.backend, meta?.loaded_from]
@@ -203,6 +252,14 @@ export function ConfigWorkspace({
   const selectSection = (sectionId: string): void => {
     LAST_SECTION_BY_VIEW.set(viewId, sectionId);
     setActive(sectionId);
+    // T04：左菜单切段时清 node/tab，避免残留深链参数在后续渲染反向覆盖 active。
+    // 仅在开启节点面板且 URL 确实带 node 时动作：/settings 与无深链场景 URL 逐字不变。
+    if (enableNodeTabs && searchParams.has("node")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("node");
+      next.delete("tab");
+      setSearchParams(next, { replace: true });
+    }
   };
 
   const doReload = (): void => {
@@ -258,6 +315,41 @@ export function ConfigWorkspace({
       navigate(jumpFallbackRoute);
     }
   };
+
+  // 无深链时复用原有「Section / placeholder」渲染，逐字不变。
+  // 有深链时按节点类型 + tab 分派：主节点 config 仍走 SECTION_COMPONENTS[active]
+  // （零重复表单），test 走 NodeTestPanel；过渡位 config 走 T05 编排面板，
+  // validate 走 T05 配置校验面板（干跑，非能力测试）。
+  const renderSection = (): ReactNode =>
+    ActiveSection ? (
+      <ActiveSection onJump={jumpTo} />
+    ) : currentSection ? (
+      <SectionPlaceholder section={currentSection} />
+    ) : null;
+
+  const renderPanelContent = (): ReactNode => {
+    if (nodeParam === null) {
+      return renderSection();
+    }
+    const node = nodeParam;
+    if (isTransitionNode(node)) {
+      if (activeTab === "validate") {
+        return <WorkflowValidatePanel />;
+      }
+      return <WorkflowBindingsPanel positionId={node} onJump={jumpTo} />;
+    }
+    if (isMainNode(node) && activeTab === "test") {
+      return <NodeTestPanel node={node} />;
+    }
+    return renderSection();
+  };
+  const panelContent = renderPanelContent();
+
+  // SaveBar 在「无节点面板」或「任一节点的配置 Tab」显示：
+  // T05 过渡位 config 会编辑 draft.workflow，属同一份草稿，必须显示 SaveBar 才能随
+  // PUT /api/config 保存（409 保留 draft、成功回读均复用草稿层既有行为）。
+  // 测试 / 校验 Tab 不写草稿，不显示空 SaveBar；主节点 config 的 props 逐字不变。
+  const showSaveBar = nodeParam === null || activeTab === "config";
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
@@ -381,23 +473,34 @@ export function ConfigWorkspace({
             </div>
           ) : null}
 
-          {ActiveSection ? (
-            <ActiveSection onJump={jumpTo} />
-          ) : currentSection ? (
-            <SectionPlaceholder section={currentSection} />
-          ) : null}
+          {nodeParam !== null ? (
+            <NodePanelTabs
+              node={nodeParam}
+              tab={activeTab}
+              onTabChange={(next: PanelTab): void => {
+                // Tab 切换写回 URL：保留 node、替换 tab；replace 避免 history 噪声。
+                setSearchParams(withTab(searchParams, next), { replace: true });
+              }}
+            >
+              {panelContent}
+            </NodePanelTabs>
+          ) : (
+            panelContent
+          )}
         </div>
       </div>
 
-      <SaveBar
-        dirtyCount={dirtyCount}
-        saving={saving}
-        hot={hot}
-        ready={revision !== null}
-        onSave={handleSave}
-        onDiscard={discard}
-        message={lastResult?.message}
-      />
+      {showSaveBar ? (
+        <SaveBar
+          dirtyCount={dirtyCount}
+          saving={saving}
+          hot={hot}
+          ready={revision !== null}
+          onSave={handleSave}
+          onDiscard={discard}
+          message={lastResult?.message}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={reloadConfirmOpen}

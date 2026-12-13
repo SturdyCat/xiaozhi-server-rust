@@ -1,6 +1,6 @@
 # WASM 插件平台（契约 0.2.0）
 
-继承[插件层指引](<../AGENTS.md>)。**本文件是契约 0.2 与宿主平台的当前权威说明**；[方案 v4 设计长文](<../../docs/designs/wasm-plugin-platform.md>)是 v0.1 时代的历史记录，其中的 WIT 清单、阶段表和测试计数不作现行事实。唯一契约源是 [`server/wit/plugin.wit`](<../../server/wit/plugin.wit>)，以源码与测试为准。
+继承[插件层指引](<../AGENTS.md>)。**本文件是契约 0.2 与宿主平台的当前权威说明**；v0.1 时代方案 v4 长文已清理，其中的 WIT 清单、阶段表和测试计数不作现行事实。唯一契约源是 [`server/wit/plugin.wit`](<../../server/wit/plugin.wit>)，以源码与测试为准。
 
 ## 底座纯净性（用户 2026-11-08 定的硬边界）
 

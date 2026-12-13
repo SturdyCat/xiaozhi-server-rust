@@ -28,7 +28,7 @@ flowchart LR
 - [网关](<../server/src/gateway/ws/AGENTS.md>)负责路由、鉴权、协商和静态管理页托管；[会话](<../server/src/workflow/session/AGENTS.md>)负责编排，不耦合具体引擎实现。
 - [技能级联](<../plugins/skill/mod.rs>)统一编译 `[command]` + `[nlu]`：规则、轻量模型、云 LLM 三级识别只有提名权，动作与槽位白名单由目录 `resolve` 校验（`end_session` / `reply` / `mcp:<设备工具名>`）；LLM 只能调用 `execute_skill`，不能指定工具或动作。
 - [插件层](<../plugins/AGENTS.md>)按能力定义 trait/config/实现，[注册表](<../plugins/registry/AGENTS.md>)声明选择、构建、字段与热生效档位，[宿主](<../plugins/host.rs>)校验并上报状态。
-- [WASM 插件平台](<../plugins/wasm/AGENTS.md>)（feature `wasm-plugins`）以 `server/wit/plugin.wit`（`xiaozhi:plugin@0.2.0`）为唯一契约：四个 Host trait（core/net/timer/system）、类型化 `handle-event(ev)` 与 `handle-service`、事件订阅 / 宿主代监听端点 / 服务注册表 / 资源配额 / 配置命名空间；宿主不解释业务语义，只按字符串通用路由，入站事件驱动、出站声明式效果。模型推理与帧级计算留原生。artifact SHA-256 钉版 + Ed25519 attestation 装载门、排他扩展点回退仍在。**未完成**：`GET /api/plugins` 仅投影旧 manifest 字段，新增投影尚未接入 HTTP 层。历史设计见[方案 v4 长文](<designs/wasm-plugin-platform.md>)。
+- [WASM 插件平台](<../plugins/wasm/AGENTS.md>)（feature `wasm-plugins`）以 `server/wit/plugin.wit`（`xiaozhi:plugin@0.2.0`）为唯一契约：四个 Host trait（core/net/timer/system）、类型化 `handle-event(ev)` 与 `handle-service`、事件订阅 / 宿主代监听端点 / 服务注册表 / 资源配额 / 配置命名空间；宿主不解释业务语义，只按字符串通用路由，入站事件驱动、出站声明式效果。模型推理与帧级计算留原生。artifact SHA-256 钉版 + Ed25519 attestation 装载门、排他扩展点回退仍在。**未完成**：`GET /api/plugins` 仅投影旧 manifest 字段，新增投影尚未接入 HTTP 层。
 - [设备公共能力层](<../server/src/device/capabilities/mod.rs>)提供 `device.*` capability ID、native `CapabilityRegistry` 与跨硬件 adapter 支持矩阵（音量/重启/状态，EchoMuse/ESPHome/Tuya 复用，旧 MCP/技能名称兼容）；高性能路径 native 直连，WASM 仅低频可选。
 - [Engines](<../server/src/runtime/mod.rs>)管理共享模型、VAD 池、派生缓存、运行快照和热刷新；同步推理隔离到 blocking 任务，并由共享闸门限制并发。
 - `[aiui].enabled` 是另一条云端识别/LLM/TTS 闭环模式，本地人格和记忆不参与；不是普通 TTS 供应商切换。
@@ -59,7 +59,29 @@ flowchart LR
 - [部署说明](<deployment.md>)管理目录卷、模型准备和构建限制；当前 compose 仅真实服务，没有零模型 mock profile。
 - [服务端验证](<../server/AGENTS.md>)区分默认单测、sherpa 类型检查和真实链接/联调；[客户端验证](<../client/AGENTS.md>)以 `pnpm --dir client/admin-web build` 为准（旧端 Gradle 源集已归档）。
 
-## 5. 扩展落点
+## 5. 设计原则与证据链摘要
+
+以下为清理旧端历史长文后仍需保留的跨模块取舍依据；细节与源码行号见 git 历史，不再维护原文链接。
+
+### 5.1 音频硬件桥（W14b，结论已落地）
+
+- **为何选本地 loopback WS 桥**：生产的 Tauri 页加载远端 server 地址（Remote origin），Tauri IPC（`invoke` / 插件 IPC）被 ACL 拒绝；标准网络请求（fetch / WebSocket）不受此限。本地桥只承载 Tauri Rust 音频硬件 ↔ 前端的 PCM/Opus 数据，**音频帧的起点/终点始终是 server `/api/ws`**，与本地桥无关。
+- **为何否决内嵌 SPA + 绝对 URL**：server 无 CORS 层、与「生产默认加载服务器页面」架构冲突、`?token=` 来源断（`tauri://` 无 query）、测试台要 `/api/ws` 而默认 WS 推导落到 `/api/admin/ws`，四处撞墙。
+- **为何否决 `remote.urls`**：Tauri v2/v3 的 URLPattern 无法安全限定局域网 IP（`http://*:8000` 等价任意 HTTP 源），且只恢复 IPC、不解决音频流，反而扩大信任边界。
+- **为何不用 Swift/ObjC 原生桥**：Tauri 2 macOS 是 WKWebView + AppKit，不是 Mac Catalyst；旧端 `AVAudioSession` 整段不适用，原生桥必须重写，Windows 还要 WASAPI 第二实现，工作量 ≥ 全 Rust cpal + audiopus。
+- **CSP 硬约束**：当前维持 `csp: null`。将来若补 CSP，必须手写放行 `ws://127.0.0.1:*`（Tauri 自动注入只补 `ipc:` / `asset:`）；WKWebView 在 macOS 15+ 对 WS 升级有 ATS 限制，`Info.plist` 需 `NSAllowsLocalNetworking`。
+- **双 WS 禁忌**：`test_buf` 是会话级字段，两条 `/api/ws` = 两个 session_id，缓冲分裂导致 ASR 永远录不到完整段。前端必须持唯一 `/api/ws` 会话做协议编排。
+
+### 5.2 通用工程原则
+
+1. **状态上报 ≠ 故障自愈**：`Phase::Degraded` 是观测面（如实上报），不是控制面；熔断 + 自动 Fallback 三层（探测 → 决策 → 切换）目前全缺，且只有 LLM/TTS 值得做（ASR/VAD 纯本地无备胎）。
+2. **零命中结论必须用 `grep -E` 复核**：BSD/zsh 下 `grep "A\|B"` 静默吞掉交替语法且退出码 0，曾据此产出错误的「零命中」结论。
+3. **双取消源风险**：会话级 `abort`（barge-in）与引擎内 `cancelled`（流读取终止）无统一契约；「统一取消」应统一契约而非换类型——广播语义无法表达 ASR 侧刻意不查 abort 的不对称语义。
+4. **三段缓冲各管一事**：DownlinkPacer（实时节拍，针对 ESP 20 包硬约束）/ Reservoir（多秒缓冲）/ StreamingFramer（跨分片复用重采样与 Opus）不可互相替代。
+5. **`hello.test` 判定不一致（历史发现，源码现已统一）**：旧代码里一处用 `== Some(true)`、另一处用 `!= Some(false)`，缺省 `{}` 会被误判为测试会话；现已在 `session/start.rs` 统一解析为 `is_test: bool`，不再复现。
+6. **未采纳提案的触发条件**：MQTT+UDP（设备侧有需求、服务端空白）、Wyoming Provider（未采纳；PCM↔Opus 转码成本是主因）、emOS 不做 HA 转发面——需求重现时先核这些结论的前提，勿直接照搬旧调研。
+
+## 6. 扩展落点
 
 | 变更 | 阅读入口 |
 |---|---|

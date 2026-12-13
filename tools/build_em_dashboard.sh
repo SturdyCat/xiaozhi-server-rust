@@ -7,9 +7,8 @@
 #      挂载官方 App（它会去请求 /api/auth/me、/api/events、Settings、配网向导）。本移植只
 #      要 Card + Detail，所以生成物里必须摘掉这一行，改由 static/host.js 挂载。这里断言
 #      替换次数 == 1，上游改了写法会立刻失败而不是静默双挂载；
-#   3. 产物入库并在首行写入 src-sha256 横幅，Gradle 的 verifyEmBundle 用它确认
-#      "dashboard.js 确实由当前 dashboard.jsx 编译而来"。改了 jsx 忘了重跑本脚本 →
-#      :apps:h5App:publishWeb 直接失败。
+#   3. 产物入库并在首行写入 src-sha256 横幅留痕；dashboard.js 由 sync-em.mjs 拷进
+#      client/admin-web/dist/em/。改了 jsx 必须重跑本脚本，否则镜像里的 /em/ 仍是旧产物。
 #
 # 用法：tools/build_em_dashboard.sh
 #   ESBUILD_BIN=/path/to/esbuild tools/build_em_dashboard.sh   # 指定本地 esbuild
