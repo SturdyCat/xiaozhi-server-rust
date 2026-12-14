@@ -1,23 +1,24 @@
 /**
- * 工作流条中的单个节点渲染器。
+ * 工作流条中的单个节点渲染器（布局对齐设计稿）：
  *
- * - 主节点（type === "main"，含前置 wakeup / 后置 command）：常规卡片样式，显示节点名。
- * - 过渡节点（type === "transition"，4 个 link.*）：连接点样式（小圆点 + 文本徽标）。
- *   依据用户纠正——过渡节点是**真实可点击节点**，承载该位的跳转逻辑编排：
- *   `role="button"` + `tabIndex={0}` + hover 态 + Enter/Space 键盘可达，
+ * - 主节点（type === "main"，含前置 wakeup / 后置 command）：卡片式，
+ *   上图标、中英文缩写、下中文名，英文与中文分两行；选中态实心主色卡片。
+ * - 过渡节点（type === "transition"，4 个 link.*）：**也是卡片**，只是明显小一号，
+ *   不显示 xxx→xxx 文字名，统一用一个箭头图标表示流转（名称仅留在 title / aria-label）；
+ *   仍是完全可点击的真实节点，承载该位的跳转逻辑编排：
+ *   role="button" + tabIndex={0} + hover 态 + Enter/Space 键盘可达，
  *   点击由外层 WorkflowStrip 转成 `node=<position_id>` 深链。
- *   绝不做成无交互的纯装饰 `<span>`。
+ *   绝不做成无交互的纯装饰 <span>。
  *
- * 全部使用 shadcn/ui（Badge）+ Tailwind 语义色，暗色主题由 .dark 变量自动适配，
+ * 全部使用 Tailwind 语义色，暗色主题由 .dark 变量自动适配，
  * 不写任何 hex / 具体色值。
  */
 import type { ElementType, KeyboardEvent, ReactElement } from "react";
-import { Activity, Bot, Brain, Flag, Mic, Radio, Volume2 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Activity, ArrowRight, Bot, Brain, Flag, Mic, Radio, Volume2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { MainNodeId, WorkflowNodeDef, WorkflowNodeId } from "@/lib/workflowNodeModel";
 
-/** 主节点图标：与 AppShell 的 NAV_ICONS 同模式，按节点 id 静态映射。 */
+/** 主节点图标：按节点 id 静态映射。 */
 const MAIN_NODE_ICONS: Record<MainNodeId, ElementType> = {
   wakeup: Radio,
   vad: Activity,
@@ -27,6 +28,21 @@ const MAIN_NODE_ICONS: Record<MainNodeId, ElementType> = {
   tts: Volume2,
   command: Flag,
 };
+
+/** 无「英文 · 中文」结构的端点节点所用英文缩写（与后端 position start/end 对齐）。 */
+const ENDPOINT_ABBR: Partial<Record<MainNodeId, string>> = {
+  wakeup: "START",
+  command: "END",
+};
+
+/** 把 "VAD · 语音分段" 拆成英文缩写与中文名，供上下两行展示。 */
+function splitLabel(label: string): { abbr: string; name: string } {
+  const separator = label.indexOf(" · ");
+  if (separator < 0) {
+    return { abbr: "", name: label };
+  }
+  return { abbr: label.slice(0, separator), name: label.slice(separator + 3) };
+}
 
 /** 节点渲染 props：id 来自 WORKFLOW_NODES，active 由 URL node 参数决定。 */
 export interface WorkflowNodeProps {
@@ -49,7 +65,7 @@ function activateOnKey(
 }
 
 /**
- * 单个工作流节点。主节点=卡片样式；过渡节点=连接点样式且完全可交互。
+ * 单个工作流节点。主节点=图标/英文/中文三行的卡片；过渡节点=明显更小的卡片且完全可交互。
  * data-node-type / data-node-id 供自动化验收（CDP）精确定位与断言。
  */
 export function WorkflowNode({ node, active = false, onSelect }: WorkflowNodeProps): ReactElement {
@@ -67,26 +83,21 @@ export function WorkflowNode({ node, active = false, onSelect }: WorkflowNodePro
         onClick={() => onSelect(node.id)}
         onKeyDown={(event) => activateOnKey(event, node.id, onSelect)}
         className={cn(
-          "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-dashed border-border px-2 py-1 text-xs transition-colors",
-          "hover:border-solid hover:border-primary/70 hover:bg-accent",
+          "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-sm transition-colors",
+          "hover:border-primary/50 hover:bg-accent hover:text-accent-foreground",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          active && "border-solid border-primary bg-primary/10",
+          active && "border-primary bg-primary text-primary-foreground shadow-md",
         )}
       >
-        {/* 小圆点 = 连接点视觉标识；文本徽标用 shadcn Badge，暗色自动适配。 */}
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
-        <Badge
-          variant={active ? "default" : "outline"}
-          className="whitespace-nowrap px-1.5 py-0 font-normal"
-        >
-          {node.label}
-        </Badge>
+        <ArrowRight aria-hidden="true" className="size-4" />
       </div>
     );
   }
 
-  // node.type === "main"：常规卡片样式，图标 + 节点名。
+  // node.type === "main"：图标在上、英文缩写居中、中文名在下的卡片，选中态实心主色。
   const Icon: ElementType = MAIN_NODE_ICONS[node.id as MainNodeId];
+  const { abbr, name } = splitLabel(node.label);
+  const displayAbbr = abbr !== "" ? abbr : (ENDPOINT_ABBR[node.id as MainNodeId] ?? "");
   return (
     <div
       role="button"
@@ -100,14 +111,24 @@ export function WorkflowNode({ node, active = false, onSelect }: WorkflowNodePro
       onClick={() => onSelect(node.id)}
       onKeyDown={(event) => activateOnKey(event, node.id, onSelect)}
       className={cn(
-        "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-card-foreground shadow-sm transition-colors",
-        "hover:bg-accent hover:text-accent-foreground",
+        "flex h-[84px] w-[92px] shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border border-border bg-card px-1.5 text-center text-card-foreground shadow-sm transition-colors",
+        "hover:border-primary/50 hover:bg-accent hover:text-accent-foreground",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        active && "border-primary bg-primary text-primary-foreground",
+        active && "border-primary bg-primary text-primary-foreground shadow-md",
       )}
     >
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="whitespace-nowrap">{node.label}</span>
+      <Icon aria-hidden="true" className="size-5 shrink-0" />
+      {displayAbbr !== "" ? (
+        <span className="text-[11px] font-semibold uppercase leading-tight">{displayAbbr}</span>
+      ) : null}
+      <span
+        className={cn(
+          "text-[10px] leading-tight",
+          active ? "text-primary-foreground/85" : "text-muted-foreground",
+        )}
+      >
+        {name}
+      </span>
     </div>
   );
 }

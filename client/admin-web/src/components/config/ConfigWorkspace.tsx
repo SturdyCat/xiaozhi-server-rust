@@ -33,7 +33,7 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { ChevronDown, CircleAlert, LoaderCircle, Play, Save } from "lucide-react";
 import { ConfirmDialog } from "@/components/feedback/ConfirmDialog";
 import { useToast } from "@/components/feedback/ToastHost";
 import { ConfigOverviewSection } from "@/components/config/ConfigOverviewSection";
@@ -65,7 +65,13 @@ import {
 } from "@/components/config/configSections";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { NodePanelTabs } from "@/components/workflow/NodePanelTabs";
+import {
+  NodePanelTabs,
+  nodeTabHint,
+  nodeTabLabel,
+  panelTabsOf,
+} from "@/components/workflow/NodePanelTabs";
+import { WorkflowStrip } from "@/components/workflow/WorkflowStrip";
 import { NodeTestPanel } from "@/components/workflow/NodeTestPanel";
 import { WorkflowBindingsPanel } from "@/components/workflow/WorkflowBindingsPanel";
 import { WorkflowValidatePanel } from "@/components/workflow/WorkflowValidatePanel";
@@ -76,8 +82,15 @@ import { isTauri } from "@/lib/platform";
 import { useApiQuery } from "@/lib/useApiQuery";
 import { useConfigSchema } from "@/lib/useConfigSchema";
 import { cn, formatDateTime } from "@/lib/utils";
-import { parseNodeDeepLink, withTab, type PanelTab } from "@/lib/workflowDeepLink";
-import { isMainNode, isTransitionNode, mainNodeToSection } from "@/lib/workflowNodeModel";
+import { buildNodeUrl, parseNodeDeepLink, withTab, type PanelTab } from "@/lib/workflowDeepLink";
+import {
+  findWorkflowNode,
+  isMainNode,
+  isTransitionNode,
+  mainNodeToSection,
+  nodeSupportsTest,
+  type WorkflowNodeId,
+} from "@/lib/workflowNodeModel";
 
 export interface ConfigWorkspaceProps {
   /**
@@ -105,6 +118,13 @@ export interface ConfigWorkspaceProps {
    * /settings 不传（默认 false），URL 参数与行为保持改造前逐字一致。
    */
   readonly enableNodeTabs?: boolean;
+  /**
+   * 主界面工作台布局（仅 /config 开启）：顶部整行语音工作流区（标题 + 运行测试 /
+   * 保存配置 / 更多 + 节点条）、两栏内容（节点子维度菜单 + 表单）、底部保存条。
+   * 插件管理不常驻本页右栏，只通过侧栏「插件管理」导航进入独立页面。
+   * 只改布局编排，草稿 / 深链 / 保存通道全部复用本组件既有实现，零重复。
+   */
+  readonly workbench?: boolean;
 }
 
 /** 未迁移分区的占位卡（当前 18 段已全迁移，作为 findSection 命中但无组件时的防御分支保留）。 */
@@ -171,6 +191,7 @@ export function ConfigWorkspace({
   sectionIds,
   jumpFallbackRoute,
   enableNodeTabs = false,
+  workbench = false,
 }: ConfigWorkspaceProps): ReactElement {
   const { advancedMode, toggle } = useAdvancedMode();
   const {
@@ -200,7 +221,12 @@ export function ConfigWorkspace({
   const [searchParams, setSearchParams] = useSearchParams();
   const deepLink = parseNodeDeepLink(searchParams, isTauri());
   const nodeParam = enableNodeTabs ? deepLink.node : null;
-  const activeTab: PanelTab = nodeParam === null ? "config" : deepLink.tab;
+  // 主界面工作台：节点是一级 tab，进入即选中 VAD（对齐截图），下方整体跟随节点。
+  // effectiveNode 是「当前真正生效的节点」——URL 还没有 node 时（首次进入）先兜底
+  // VAD 渲染，避免首帧空内容；随后 effect 把 node=vad 写回 URL，使 URL 成为唯一真相源。
+  // settings 视图 workbench=false，effectiveNode 恒为 nodeParam（恒 null），逐字不变。
+  const effectiveNode: WorkflowNodeId | null = nodeParam ?? (workbench ? "vad" : null);
+  const activeTab: PanelTab = effectiveNode === null ? "config" : deepLink.tab;
 
   const [active, setActive] = useState<string>(() => {
     // 恢复本视图最后选中段（会话级记忆）；记忆段已不在白名单（防御）或首访时落首段。
@@ -226,16 +252,28 @@ export function ConfigWorkspace({
   // 完全不触碰 active，保持原「记忆段 → 首段」行为。
   // 用 layout effect：首次 paint 前同步切到深链 section，避免先闪现记忆段。
   useLayoutEffect(() => {
-    if (nodeParam === null || !isMainNode(nodeParam)) {
+    if (effectiveNode === null || !isMainNode(effectiveNode)) {
       return;
     }
-    const section = mainNodeToSection(nodeParam);
+    const section = mainNodeToSection(effectiveNode);
     if (!sectionIds.includes(section)) {
       return; // 白名单外防御：不渲染不存在的 section
     }
     LAST_SECTION_BY_VIEW.set(viewId, section);
     setActive(section);
-  }, [nodeParam, viewId, sectionIds]);
+  }, [effectiveNode, viewId, sectionIds]);
+
+  // 主界面首次进入（URL 无 node）时把默认节点写回 URL，让工作流条高亮与内容区
+  // 由同一 URL 真相源驱动，深链可分享/可刷新。replace 不留历史噪声。仅 workbench。
+  useEffect(() => {
+    if (!workbench || !enableNodeTabs || nodeParam !== null) {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.set("node", "vad");
+    next.set("tab", "config");
+    setSearchParams(next, { replace: true });
+  }, [workbench, enableNodeTabs, nodeParam, searchParams, setSearchParams]);
 
   const meta = metaQuery.data;
   const metaTitle =
@@ -328,10 +366,10 @@ export function ConfigWorkspace({
     ) : null;
 
   const renderPanelContent = (): ReactNode => {
-    if (nodeParam === null) {
+    if (effectiveNode === null) {
       return renderSection();
     }
-    const node = nodeParam;
+    const node = effectiveNode;
     if (isTransitionNode(node)) {
       if (activeTab === "validate") {
         return <WorkflowValidatePanel />;
@@ -349,79 +387,201 @@ export function ConfigWorkspace({
   // T05 过渡位 config 会编辑 draft.workflow，属同一份草稿，必须显示 SaveBar 才能随
   // PUT /api/config 保存（409 保留 draft、成功回读均复用草稿层既有行为）。
   // 测试 / 校验 Tab 不写草稿，不显示空 SaveBar；主节点 config 的 props 逐字不变。
-  const showSaveBar = nodeParam === null || activeTab === "config";
+  const showSaveBar = effectiveNode === null || activeTab === "config";
+
+  /**
+   * 工作台「运行测试 / 测试效果」入口：落到当前深链节点的 test tab；若当前节点
+   * 不支持测试（过渡位 / Web 下的 ASR/TTS / 无深链），统一落到 NLU 文本测试
+   * （Web + Tauri 都支持，无需硬件桥）。只做 SPA 导航，零新测试通道。
+   */
+  const runTest = (): void => {
+    const target =
+      effectiveNode !== null && nodeSupportsTest(effectiveNode, isTauri()) ? effectiveNode : "nlu";
+    navigate(buildNodeUrl(target, "test"));
+  };
+
+  // 主界面左栏 = 当前节点的子维度菜单（对齐截图「基础配置 / 测试工具 / 跳转规则」）。
+  // 能力门禁沿用 panelTabsOf（与 NodePanelTabs 同源），不为无能力节点造空入口。
+  const subTabs: readonly PanelTab[] = effectiveNode === null ? [] : panelTabsOf(effectiveNode);
+  const activeSubTab: PanelTab = subTabs.includes(activeTab) ? activeTab : "config";
+
+  /** 切换节点子维度：保留 node、替换 tab（replace 不留历史噪声）。 */
+  const selectSubTab = (tab: PanelTab): void => {
+    if (effectiveNode === null) {
+      return;
+    }
+    const next = withTab(searchParams, tab);
+    // workbench 首帧 URL 尚无 node 时补上，保证菜单与深链同步。
+    if (!next.has("node")) {
+      next.set("node", effectiveNode);
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
-          <p className="text-sm text-muted-foreground">{description}</p>
-        </div>
-        <div className="flex flex-wrap items-start gap-4">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">{advancedMode ? "高级" : "简单"}</span>
-            <Switch
-              aria-label="切换高级模式"
-              checked={advancedMode}
-              onCheckedChange={() => toggle()}
-            />
+    <div className={cn("mx-auto w-full space-y-6", workbench ? "max-w-[1500px]" : "max-w-6xl")}>
+      {workbench ? (
+        // 主界面工作台顶部：整行「语音工作流」区（标题 + 操作 + 节点条）。
+        // 节点条在此渲染一次，AppShell 不再全局悬挂，视觉与截图一致（工作流置顶）。
+        <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="text-xl font-semibold tracking-tight">语音工作流</h2>
+              <p className="text-sm text-muted-foreground">可视化管理语音处理流程，支持插件扩展</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" onClick={runTest}>
+                <Play aria-hidden="true" className="size-4" />
+                运行测试
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleSave}>
+                <Save aria-hidden="true" className="size-4" />
+                保存配置
+              </Button>
+              {/* 「更多」用原生 details/summary 下拉，收纳高级模式 / 重新加载 / 元信息，
+                  不在页面里额外造交互控件；settings 视图仍用原 header，不受影响。 */}
+              <details className="relative">
+                <summary className="inline-flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium shadow-xs hover:bg-accent [&::-webkit-details-marker]:hidden">
+                  更多
+                  <ChevronDown aria-hidden="true" className="size-3.5" />
+                </summary>
+                <div className="absolute right-0 top-full z-20 mt-2 w-72 space-y-3 rounded-lg border border-border bg-card p-3 shadow-lg">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">高级模式</span>
+                    <Switch
+                      aria-label="切换高级模式"
+                      checked={advancedMode}
+                      onCheckedChange={() => toggle()}
+                    />
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    onClick={handleReloadClick}
+                  >
+                    重新加载配置
+                  </Button>
+                  <div className="space-y-1 text-xs text-muted-foreground">
+                    <p>最后更新：{formatDateTime(lastLoadedAt)}</p>
+                    {meta?.config_path ? (
+                      <p className="truncate font-mono" title={metaTitle}>
+                        {meta.config_path}
+                      </p>
+                    ) : (
+                      <p>{metaQuery.loading ? "读取配置文件路径…" : "配置文件路径未知"}</p>
+                    )}
+                    {meta?.persistent === false ? (
+                      <p className="text-amber-700">未持久化，重建容器会丢失</p>
+                    ) : null}
+                  </div>
+                </div>
+              </details>
+            </div>
           </div>
-          <Button variant="outline" size="sm" onClick={handleReloadClick}>
-            重新加载
-          </Button>
-          <div className="max-w-[340px] text-right text-xs text-muted-foreground">
-            <p>最后更新：{formatDateTime(lastLoadedAt)}</p>
-            {meta?.config_path ? (
-              <p className="truncate font-mono" title={metaTitle}>
-                {meta.config_path}
-              </p>
-            ) : (
-              <p className="truncate">
-                {metaQuery.loading ? "读取配置文件路径…" : "配置文件路径未知"}
-              </p>
-            )}
-            {meta?.persistent === false ? (
-              <p className="text-amber-700">未持久化，重建容器会丢失</p>
-            ) : null}
+          <WorkflowStrip />
+        </section>
+      ) : (
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
+            <p className="text-sm text-muted-foreground">{description}</p>
           </div>
-        </div>
-      </header>
+          <div className="flex flex-wrap items-start gap-4">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">
+                {advancedMode ? "高级" : "简单"}
+              </span>
+              <Switch
+                aria-label="切换高级模式"
+                checked={advancedMode}
+                onCheckedChange={() => toggle()}
+              />
+            </div>
+            <Button variant="outline" size="sm" onClick={handleReloadClick}>
+              重新加载
+            </Button>
+            <div className="max-w-[340px] text-right text-xs text-muted-foreground">
+              <p>最后更新：{formatDateTime(lastLoadedAt)}</p>
+              {meta?.config_path ? (
+                <p className="truncate font-mono" title={metaTitle}>
+                  {meta.config_path}
+                </p>
+              ) : (
+                <p className="truncate">
+                  {metaQuery.loading ? "读取配置文件路径…" : "配置文件路径未知"}
+                </p>
+              )}
+              {meta?.persistent === false ? (
+                <p className="text-amber-700">未持久化，重建容器会丢失</p>
+              ) : null}
+            </div>
+          </div>
+        </header>
+      )}
 
       <div className="flex gap-6">
         <aside className="w-[220px] shrink-0">
-          <nav className="space-y-4">
-            {SECTION_GROUPS.map((group) => {
-              // 白名单过滤：/settings 视图下各组只剩命中的全局段；
-              // 段内顺序仍按 configSections 的 order 升序，不另起清单。
-              const items = sectionsOf(group.id).filter((section) =>
-                sectionIds.includes(section.id),
-              );
-              if (items.length === 0) {
-                return null;
-              }
-              return (
-                <div key={group.id} className="space-y-1">
-                  <p className="px-3 text-xs font-medium text-muted-foreground">{group.label}</p>
-                  {items.map((section) => (
-                    <button
-                      key={section.id}
-                      type="button"
-                      onClick={() => selectSection(section.id)}
-                      className={cn(
-                        "w-full rounded-md px-3 py-2 text-left text-sm transition-colors",
-                        active === section.id
-                          ? "bg-accent font-medium text-accent-foreground"
-                          : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                      )}
-                    >
-                      {section.label}
-                    </button>
-                  ))}
-                </div>
-              );
-            })}
-          </nav>
+          {workbench && effectiveNode !== null ? (
+            // 主界面左栏 = 当前节点的子维度菜单；随一级节点 tab 切换而整体换栏。
+            <nav className="space-y-1" aria-label="节点子维度">
+              <p className="px-3 pb-1 text-xs font-medium text-muted-foreground">
+                {findWorkflowNode(effectiveNode)?.label ?? "节点配置"}
+              </p>
+              {subTabs.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => selectSubTab(tab)}
+                  aria-current={activeSubTab === tab ? "page" : undefined}
+                  className={cn(
+                    "w-full rounded-md px-3 py-2 text-left text-sm transition-colors",
+                    activeSubTab === tab
+                      ? "bg-accent font-medium text-accent-foreground"
+                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                  )}
+                >
+                  <span className="block">{nodeTabLabel(effectiveNode, tab)}</span>
+                  <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                    {nodeTabHint(effectiveNode, tab)}
+                  </span>
+                </button>
+              ))}
+            </nav>
+          ) : (
+            <nav className="space-y-4">
+              {SECTION_GROUPS.map((group) => {
+                // 白名单过滤：/settings 视图下各组只剩命中的全局段；
+                // 段内顺序仍按 configSections 的 order 升序，不另起清单。
+                const items = sectionsOf(group.id).filter((section) =>
+                  sectionIds.includes(section.id),
+                );
+                if (items.length === 0) {
+                  return null;
+                }
+                return (
+                  <div key={group.id} className="space-y-1">
+                    <p className="px-3 text-xs font-medium text-muted-foreground">{group.label}</p>
+                    {items.map((section) => (
+                      <button
+                        key={section.id}
+                        type="button"
+                        onClick={() => selectSection(section.id)}
+                        className={cn(
+                          "w-full rounded-md px-3 py-2 text-left text-sm transition-colors",
+                          active === section.id
+                            ? "bg-accent font-medium text-accent-foreground"
+                            : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                        )}
+                      >
+                        {section.label}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
+            </nav>
+          )}
         </aside>
 
         <div className="min-w-0 flex-1 space-y-2">
@@ -473,7 +633,29 @@ export function ConfigWorkspace({
             </div>
           ) : null}
 
-          {nodeParam !== null ? (
+          {workbench && effectiveNode !== null ? (
+            // 主界面：左栏已是子维度菜单，中间不再渲染第二层 tab 行；
+            // 顶部补当前节点 + 子维度的标题与说明，对齐截图「VAD 基础配置」区。
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+                <div className="space-y-1">
+                  <h3 className="text-base font-semibold tracking-tight">
+                    {nodeTabLabel(effectiveNode, activeSubTab)}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {nodeTabHint(effectiveNode, activeSubTab)}
+                  </p>
+                </div>
+                {effectiveNode !== null && subTabs.includes("test") ? (
+                  <Button variant="outline" size="sm" onClick={runTest}>
+                    <Play aria-hidden="true" className="size-3.5" />
+                    测试此节点
+                  </Button>
+                ) : null}
+              </div>
+              {panelContent}
+            </div>
+          ) : nodeParam !== null ? (
             <NodePanelTabs
               node={nodeParam}
               tab={activeTab}
@@ -499,6 +681,7 @@ export function ConfigWorkspace({
           onSave={handleSave}
           onDiscard={discard}
           message={lastResult?.message}
+          onTest={workbench ? runTest : undefined}
         />
       ) : null}
 

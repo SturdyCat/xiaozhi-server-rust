@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isTauri } from "@/lib/platform";
 import {
   isMainNode,
+  isTransitionNode,
   nodeSupportsTest,
   nodeSupportsValidate,
   type PanelTab,
@@ -28,6 +29,30 @@ const TAB_LABELS: Record<PanelTab, string> = {
   test: "测试",
   validate: "校验",
 };
+
+/**
+ * 节点子维度菜单文案（左侧竖排菜单用，对齐主界面截图的「基础配置/测试工具」语义）。
+ * 过渡位没有「基础配置」概念，其 config 实为跳转规则编排，故单独命名。
+ */
+export function nodeTabLabel(node: WorkflowNodeId, tab: PanelTab): string {
+  if (tab === "config") {
+    return isTransitionNode(node) ? "跳转规则" : "基础配置";
+  }
+  return TAB_LABELS[tab] === "测试" ? "测试工具" : "配置校验";
+}
+
+/** 子维度菜单的副标题（对齐截图左栏选中项下的说明行）。 */
+export function nodeTabHint(node: WorkflowNodeId, tab: PanelTab): string {
+  if (tab === "config") {
+    return isTransitionNode(node)
+      ? "编排该跳转位的条件绑定与失败处理"
+      : `配置该节点的运行参数与行为`;
+  }
+  if (tab === "test") {
+    return "对该节点进行文本或音频功能测试";
+  }
+  return "干跑校验跳转规则与绑定配置";
+}
 
 export interface NodePanelTabsProps {
   /** 当前节点 id（深链已归一，非法值不会传到这里）。 */

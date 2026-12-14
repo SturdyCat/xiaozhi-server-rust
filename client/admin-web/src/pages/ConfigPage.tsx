@@ -25,6 +25,7 @@ export function ConfigPage(): ReactElement {
       description="服务端参数与热生效档位；保存按字段增量提交。"
       sectionIds={CONFIG_SECTIONS.map((section) => section.id)}
       enableNodeTabs
+      workbench
     />
   );
 }

@@ -33,6 +33,11 @@ export interface SaveBarProps {
    * 「配置未加载，无法保存」——否则会显示「没有未保存的修改」，把「加载失败」说成「无改动」。
    */
   ready?: boolean;
+  /**
+   * 工作台布局下左侧的「测试效果」入口（跳当前/默认节点测试 Tab）。
+   * 不传时整条左侧测试按钮不渲染，settings 视图行为逐字不变。
+   */
+  onTest?: () => void;
 }
 
 export function SaveBar({
@@ -43,6 +48,7 @@ export function SaveBar({
   onDiscard,
   message,
   ready = true,
+  onTest,
 }: SaveBarProps): ReactElement {
   const clean = dirtyCount === 0;
   const disabled = saving || clean || !ready;
@@ -55,15 +61,22 @@ export function SaveBar({
       )}
     >
       <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div className="min-w-0 space-y-1">
-          <p className="text-sm font-medium">
-            {!ready
-              ? "配置未加载，无法保存"
-              : clean
-                ? "没有未保存的修改"
-                : `有 ${dirtyCount} 处未保存的修改`}
-          </p>
-          {message ? <p className="truncate text-xs text-muted-foreground">{message}</p> : null}
+        <div className="flex min-w-0 items-center gap-3">
+          {onTest ? (
+            <Button variant="outline" size="sm" onClick={onTest}>
+              测试效果
+            </Button>
+          ) : null}
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-medium">
+              {!ready
+                ? "配置未加载，无法保存"
+                : clean
+                  ? "没有未保存的修改"
+                  : `有 ${dirtyCount} 处未保存的修改`}
+            </p>
+            {message ? <p className="truncate text-xs text-muted-foreground">{message}</p> : null}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {hot && ready ? <Badge variant="outline">{HOT_LABEL[hot]}</Badge> : null}

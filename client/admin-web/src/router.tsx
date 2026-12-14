@@ -53,7 +53,8 @@ export function AppRouter(): ReactElement {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route index element={<Navigate to="/overview" replace />} />
+        {/* 主界面落到语音工作流（/config），与截图式工作台一致。 */}
+        <Route index element={<Navigate to="/config" replace />} />
         {visibleNavDescriptors(tauriEnv).map((item) => {
           // config / settings 走下面的共享 Provider layout（draft 跨两视图），不在此生成。
           if (item.key === "config" || item.key === "settings") {
